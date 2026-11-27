@@ -17,7 +17,7 @@ SQL_RESERVED_KEYWORDS = {
 }
 
 SENSITIVE_FIELD_NAMES = {
-    "ssn", "password", "pwd", "secret", "api_key", "token", "auth_token"
+    "ssn", "password", "password_hash", "pwd", "secret", "api_key", "token", "auth_token"
 }
 
 

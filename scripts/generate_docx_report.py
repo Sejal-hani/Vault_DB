@@ -359,21 +359,21 @@ def build_report():
     r.bold = True
     r.font.size = Pt(8.5)
 
-    t5 = doc.add_table(rows=1, cols=4)
+    t5 = doc.add_table(rows=1, cols=5)
     t5.alignment = WD_TABLE_ALIGNMENT.CENTER
-    col_w5 = [Inches(2.1), Inches(1.3), Inches(1.5), Inches(1.8)]
-    headers5 = ["Security Capability / Metric", "Raw PostgreSQL", "PostgreSQL + pgAudit", "VaultDB Native Merkle"]
+    col_w5 = [Inches(1.8), Inches(1.1), Inches(1.2), Inches(1.3), Inches(1.3)]
+    headers5 = ["Security Capability / Metric", "Raw PostgreSQL", "PostgreSQL + pgAudit", "VaultDB (immudb)", "VaultDB (Native Merkle)"]
     style_table_header(t5.rows[0], col_w5, headers5)
 
     comp_rows = [
-        ("Median Latency Overhead (P50)", "Baseline (0.64 ms)", "~0.5 - 1.0 ms", "+41.80 ms (Total: 42.44 ms)"),
-        ("Cryptographic Merkle Proofs", "No", "No", "Yes (RFC 6962 SHA-256)"),
-        ("Immutable Append-Only Ledger", "No (Mutable)", "No (Plaintext files)", "Yes (Merkle Tree + Triggers)"),
-        ("In-Flight Dynamic PII Masking", "No", "No", "Yes (SSN Redaction)"),
-        ("Client Identity Spoof Protection", "No", "No", "Yes (RFC 7519 JWT Tokens)"),
-        ("Dynamic Row-Level Security (RLS)", "No", "No", "Yes (AST Query Rewrite)"),
-        ("Behavioral Anomaly Alerts", "No", "No", "Yes (4 Rules + Alerts)"),
-        ("Certified Compliance PDF Export", "No", "No", "Yes (GDPR/HIPAA PDF)"),
+        ("Median Latency Overhead (P50)", "Baseline (0.64 ms)", "~0.5 - 1.0 ms", "28.82 ms (+28.18 ms)", "+41.80 ms (Total: 42.44 ms)"),
+        ("Cryptographic Merkle Proofs", "No", "No", "Yes (RFC 6962 immudb)", "Yes (RFC 6962 SHA-256)"),
+        ("Immutable Append-Only Ledger", "No (Mutable)", "No (Plaintext files)", "Yes (immudb Engine)", "Yes (Merkle Tree + Triggers)"),
+        ("In-Flight Dynamic PII Masking", "No", "No", "Yes (SSN Redaction)", "Yes (SSN Redaction)"),
+        ("Client Identity Spoof Protection", "No", "No", "Yes (RFC 7519 JWT Tokens)", "Yes (RFC 7519 JWT Tokens)"),
+        ("Dynamic Row-Level Security (RLS)", "No", "No", "Yes (AST Query Rewrite)", "Yes (AST Query Rewrite)"),
+        ("Behavioral Anomaly Alerts", "No", "No", "Yes (4 Rules + Alerts)", "Yes (4 Rules + Alerts)"),
+        ("Certified Compliance PDF Export", "No", "No", "Yes (GDPR/HIPAA PDF)", "Yes (GDPR/HIPAA PDF)"),
     ]
     for idx, row in enumerate(comp_rows):
         bg = "F8FAFC" if idx % 2 == 1 else "FFFFFF"

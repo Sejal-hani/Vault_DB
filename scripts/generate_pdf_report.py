@@ -452,17 +452,17 @@ def build_pdf():
 
     story.append(Paragraph("Table 5: Security Capability and Overhead Comparison Matrix", caption_style))
     t5_data = [
-        [Paragraph("Security Capability / Metric", th_style), Paragraph("Raw PostgreSQL", th_style), Paragraph("PostgreSQL + pgAudit", th_style), Paragraph("VaultDB Native Merkle", th_style)],
-        [Paragraph("Median Latency Overhead (P50)", td_bold), Paragraph("Baseline (0.64 ms)", td_style), Paragraph("~0.5 - 1.0 ms", td_style), Paragraph("+41.80 ms (Total: 42.44 ms)", td_bold)],
-        [Paragraph("Cryptographic Merkle Proofs", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (RFC 6962 SHA-256)", td_bold)],
-        [Paragraph("Immutable Append-Only Ledger", td_bold), Paragraph("No (Mutable)", td_style), Paragraph("No (Plaintext files)", td_style), Paragraph("Yes (Merkle Tree + Triggers)", td_bold)],
-        [Paragraph("In-Flight Dynamic PII Masking", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (SSN Redaction)", td_bold)],
-        [Paragraph("Client Identity Spoof Protection", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (RFC 7519 JWT Tokens)", td_bold)],
-        [Paragraph("Dynamic Row-Level Security (RLS)", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (AST Query Rewrite)", td_bold)],
-        [Paragraph("Behavioral Anomaly Alerts", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (4 Rules + Alerts)", td_bold)],
-        [Paragraph("Certified Compliance PDF Export", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (GDPR/HIPAA PDF)", td_bold)],
+        [Paragraph("Security Capability / Metric", th_style), Paragraph("Raw PostgreSQL", th_style), Paragraph("PostgreSQL + pgAudit", th_style), Paragraph("VaultDB (immudb)", th_style), Paragraph("VaultDB (Native Merkle)", th_style)],
+        [Paragraph("Median Latency Overhead (P50)", td_bold), Paragraph("Baseline (0.64 ms)", td_style), Paragraph("~0.5 - 1.0 ms", td_style), Paragraph("28.82 ms (+28.18 ms)", td_bold), Paragraph("+41.80 ms (Total: 42.44 ms)", td_bold)],
+        [Paragraph("Cryptographic Merkle Proofs", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (RFC 6962 immudb)", td_bold), Paragraph("Yes (RFC 6962 SHA-256)", td_bold)],
+        [Paragraph("Immutable Append-Only Ledger", td_bold), Paragraph("No (Mutable)", td_style), Paragraph("No (Plaintext files)", td_style), Paragraph("Yes (immudb Engine)", td_bold), Paragraph("Yes (Merkle Tree + Triggers)", td_bold)],
+        [Paragraph("In-Flight Dynamic PII Masking", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (SSN Redaction)", td_bold), Paragraph("Yes (SSN Redaction)", td_bold)],
+        [Paragraph("Client Identity Spoof Protection", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (RFC 7519 JWT Tokens)", td_bold), Paragraph("Yes (RFC 7519 JWT Tokens)", td_bold)],
+        [Paragraph("Dynamic Row-Level Security (RLS)", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (AST Query Rewrite)", td_bold), Paragraph("Yes (AST Query Rewrite)", td_bold)],
+        [Paragraph("Behavioral Anomaly Alerts", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (4 Rules + Alerts)", td_bold), Paragraph("Yes (4 Rules + Alerts)", td_bold)],
+        [Paragraph("Certified Compliance PDF Export", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (GDPR/HIPAA PDF)", td_bold), Paragraph("Yes (GDPR/HIPAA PDF)", td_bold)],
     ]
-    t5 = Table(t5_data, colWidths=[150, 95, 120, 139])
+    t5 = Table(t5_data, colWidths=[144, 75, 85, 100, 100])
     t5.setStyle(TableStyle([
         ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#1e293b')),
         ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#cbd5e1')),
