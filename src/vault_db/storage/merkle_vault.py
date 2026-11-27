@@ -385,17 +385,21 @@ class MerkleVault:
             if not self.ledger_file.exists():
                 return []
 
-            all_entries: List[Dict[str, Any]] = []
+            from collections import deque
+            needed = limit + offset
+            tail_lines = deque(maxlen=needed)
             with open(self.ledger_file, "r", encoding="utf-8") as f:
                 for line in f:
-                    line = line.strip()
-                    if line:
-                        try:
-                            all_entries.append(json.loads(line))
-                        except Exception:
-                            continue
+                    if line.strip():
+                        tail_lines.append(line)
 
-            all_entries.reverse()
+            all_entries: List[Dict[str, Any]] = []
+            for line in reversed(tail_lines):
+                try:
+                    all_entries.append(json.loads(line))
+                except Exception:
+                    continue
+
             sliced = all_entries[offset : offset + limit]
 
             logs: List[Dict[str, Any]] = []

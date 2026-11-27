@@ -49,11 +49,13 @@ async def get_logs(
     # Customer persona is strictly scoped to their own audit records
     effective_user = current_user.email if current_user.role == "customer" else user
 
-    # Fetch an adequate window from immudb so that valid query records fill the requested limit
-    fetch_limit = min(2000, max(500, limit * 2)) if (effective_user or table or status or (time_range and time_range != "all")) else min(2000, max(200, limit + 50))
-    if limit >= 1000:
-        fetch_limit = 2000
-    raw_logs = eng.get_audit_logs(limit=fetch_limit, source=source)
+    if effective_user or table or status:
+        raw_logs = eng.get_audit_logs(limit=limit, source=source, status=status, user=effective_user, table=table)
+    else:
+        fetch_limit = min(2000, max(500, limit * 2)) if (time_range and time_range != "all") else min(2000, max(200, limit + 50))
+        if limit >= 1000:
+            fetch_limit = 2000
+        raw_logs = eng.get_audit_logs(limit=fetch_limit, source=source)
 
     now = datetime.now(timezone.utc)
     cutoff = None

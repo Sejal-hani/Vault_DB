@@ -212,21 +212,44 @@ class PostgresStorage:
             logger.warning(f"Failed writing audit log to PostgreSQL: {e}")
             return None
 
-    def get_audit_logs(self, limit: int = 20) -> List[dict]:
-        """Fetches latest audit logs from PostgreSQL table."""
+    def get_audit_logs(
+        self,
+        limit: int = 20,
+        status: Optional[str] = None,
+        user: Optional[str] = None,
+        table: Optional[str] = None,
+    ) -> List[dict]:
+        """Fetches latest audit logs from PostgreSQL table with optional indexed filtering."""
         if not self._pool:
             return []
 
-        sql = """
+        conditions = ["action NOT LIKE 'AUTH:%%'", "execution_status != 'ERROR'", "target_table != 'u'"]
+        params: List[Any] = []
+        if status == "SENSITIVE":
+            conditions.append("is_sensitive = TRUE")
+        elif status:
+            conditions.append("execution_status = %s")
+            params.append(status)
+        if user:
+            conditions.append("app_user = %s")
+            params.append(user)
+        if table:
+            conditions.append("target_table ILIKE %s")
+            params.append(f"%{table}%")
+
+        where_clause = f"WHERE {' AND '.join(conditions)}"
+        sql = f"""
             SELECT log_id, logged_at, app_user, user_role, action, target_table, execution_status, query_text, is_sensitive, immudb_tx_id, immudb_tx_hash
             FROM vault_audit.audit_logs
+            {where_clause}
             ORDER BY log_id DESC
             LIMIT %s;
         """
+        params.append(limit)
         try:
             with self._pool.connection() as conn:
                 with conn.cursor() as cur:
-                    cur.execute(sql, (limit,))
+                    cur.execute(sql, tuple(params))
                     rows = cur.fetchall()
                     logs = []
                     for r in rows:

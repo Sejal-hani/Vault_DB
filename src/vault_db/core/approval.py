@@ -52,9 +52,28 @@ class ApprovalManager:
         req_id = rows[0][0]
         req_at = rows[0][1]
 
+        # Check for Unusual After-Hours Privilege Elevation Request (09:00 - 18:00 IST)
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        now_ist = datetime.now(timezone.utc).astimezone(ist_tz)
+        is_outside_working_hours = (now_ist.hour < 9 or now_ist.hour >= 18)
+
+        is_anomaly = False
+        anomalies_list = []
+        if is_outside_working_hours:
+            is_anomaly = True
+            anom_desc = f"{clean_email} requested temporary '{clean_role}' privilege escalation outside business hours ({now_ist.strftime('%H:%M')} IST; business hours: 09:00 - 18:00 IST)."
+            anomalies_list.append({
+                "name": "Unusual After-Hours Privilege Elevation Request",
+                "explanation": anom_desc,
+                "table": "access_requests",
+                "severity": "High",
+                "outcome": "Flagged",
+                "rows_affected": 0,
+            })
+
         # Log request creation in immudb audit trail
         try:
-            self.immudb.append_audit_log(
+            immu_record = self.immudb.append_audit_log(
                 app_user=clean_email,
                 user_role=clean_role,
                 action="ACCESS_REQUEST:CREATED",
@@ -62,7 +81,21 @@ class ApprovalManager:
                 query_text=f"ACCESS REQUEST #{req_id}: {clean_email} requested role '{clean_role}' for {duration_hours}h (Reason: {reason})",
                 execution_status="SUCCESS",
                 client_ip=client_ip,
+                is_anomaly=is_anomaly,
+                anomalies=["Unusual After-Hours Privilege Elevation Request"] if is_anomaly else [],
             )
+            if is_anomaly:
+                AlertDispatcher.dispatch_anomaly_alert(
+                    app_user=clean_email,
+                    user_role=clean_role,
+                    anomalies=anomalies_list,
+                    query=f"ACCESS REQUEST #{req_id}: requested role '{clean_role}' for {duration_hours}h",
+                    rows_affected=0,
+                    execution_status="SUCCESS",
+                    client_ip=client_ip,
+                    immudb_log_id=immu_record.get("id"),
+                    target_table="access_requests",
+                )
         except Exception as e:
             logger.warning(f"Could not write request creation to immudb: {e}")
 

@@ -244,12 +244,6 @@ class ImmudbVault:
             for lid in lid_list:
                 key = f"{self.KEY_PREFIX}{lid}".encode("utf-8")
                 raw_bytes = batch_res.get(key)
-                if not raw_bytes:
-                    try:
-                        res = self._client.get(key)
-                        raw_bytes = res.value
-                    except Exception:
-                        continue
                 if raw_bytes:
                     try:
                         data = json.loads(raw_bytes.decode("utf-8"))
