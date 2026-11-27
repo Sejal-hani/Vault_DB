@@ -493,9 +493,9 @@ def build_pdf():
         "<b>Quick Setup and Installation Summary (5 Steps):</b><br/>"
         "1. <code>git clone https://github.com/Sejal-hani/Vault_DB.git && cd Vault_DB && python -m venv venv && .\\venv\\Scripts\\activate</code><br/>"
         "2. <code>pip install -r requirements.txt</code><br/>"
-        "3. <code>python scripts/init_databases.py</code><br/>"
-        "4. <code>python scripts/benchmark_1000_queries.py</code> (Executes baseline & 1,000 query benchmark)<br/>"
-        "5. <code>python server.py --port 8080</code> (Open http://localhost:8080 in browser)",
+        "3. <code>python scripts/init_databases.py</code> (One-time database & table initialization)<br/>"
+        "4. <code>python scripts/benchmark_1000_queries.py</code> (Optional: Evaluator benchmark reproduction)<br/>"
+        "5. <code>python server.py --port 8000</code> (Open http://localhost:8000 in browser)",
         body_style
     ))
 
