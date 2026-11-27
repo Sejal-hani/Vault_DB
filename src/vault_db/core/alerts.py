@@ -207,7 +207,7 @@ class AlertDispatcher:
                             data = json.loads(line)
                             # Exclude any legacy privilege events
                             name = data.get("anomaly_name") or (data.get("anomalies") and data.get("anomalies")[0]) or ""
-                            if "PRIVILEGE_" not in name and "ELEVATION" not in name:
+                            if not name.startswith("PRIVILEGE_") and name != "ELEVATION_REQUEST":
                                 records.append(data)
                 records.reverse()
                 with cls._lock:

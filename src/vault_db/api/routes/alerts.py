@@ -20,9 +20,9 @@ async def get_recent_alerts(limit: int = Query(default=20, ge=1, le=100)):
     raw_alerts = AlertDispatcher.get_recent_alerts(limit=limit * 2)
     sanitized = []
     for a in raw_alerts:
-        # Strictly skip any administrative privilege events
+        # Strictly skip any internal administrative privilege request events
         anom_name = a.get("anomaly_name") or (a.get("anomalies") and a.get("anomalies")[0]) or ""
-        if "PRIVILEGE_" in anom_name or "ELEVATION" in anom_name:
+        if anom_name.startswith("PRIVILEGE_") or anom_name == "ELEVATION_REQUEST":
             continue
 
         user = (a.get("user") or "").lower()

@@ -64,6 +64,10 @@ async def get_logs(
     elif time_range == "30d":
         cutoff = now - timedelta(days=30)
 
+    from src.vault_db.core.alerts import AlertDispatcher
+    recent_alerts = AlertDispatcher.get_recent_alerts(limit=100)
+    alert_log_map = {a.get("immudb_log_id"): a for a in recent_alerts if a.get("immudb_log_id")}
+
     filtered = []
     for entry in raw_logs:
         # Exclude login/authentication events, SQL execution error logs, and fictitious test tables
@@ -78,17 +82,13 @@ async def get_logs(
         is_anom = bool(entry.get("is_anomaly"))
         anom_flags = list(entry.get("anomalies") or [])
 
-        if not is_anom:
-            from src.vault_db.core.alerts import AlertDispatcher
-            recent_alerts = AlertDispatcher.get_recent_alerts(limit=50)
-            log_id = entry.get("id")
-            for a in recent_alerts:
-                if a.get("immudb_log_id") == log_id:
-                    is_anom = True
-                    anom_name = a.get("anomaly_name") or (a.get("anomalies") and a.get("anomalies")[0]) or "Security Anomaly"
-                    if anom_name not in anom_flags:
-                        anom_flags.append(anom_name)
-                    break
+        log_id = entry.get("id")
+        if not is_anom and log_id in alert_log_map:
+            is_anom = True
+            a = alert_log_map[log_id]
+            anom_name = a.get("anomaly_name") or (a.get("anomalies") and a.get("anomalies")[0]) or "Security Anomaly"
+            if anom_name not in anom_flags:
+                anom_flags.append(anom_name)
 
         entry["is_anomaly"] = is_anom
         entry["anomalies"] = anom_flags

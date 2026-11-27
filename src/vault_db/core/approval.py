@@ -272,45 +272,43 @@ class ApprovalManager:
         clean_email = user_email.strip().lower()
         now = datetime.now(timezone.utc)
 
-        # 1. Expire any past approvals for this user
-        sql_find_expired = """
-            SELECT id FROM app_data.access_requests
-            WHERE user_email = %s AND status = 'APPROVED' AND expires_at IS NOT NULL AND expires_at <= %s;
+        sql_active = """
+            SELECT id, requested_role, expires_at
+            FROM app_data.access_requests
+            WHERE user_email = %s AND status = 'APPROVED'
+            ORDER BY expires_at DESC;
         """
-        expired_rows, _, _ = self.postgres.execute_query(sql_find_expired, (clean_email, now))
-        for (exp_id,) in expired_rows:
-            self.postgres.execute_query(
-                "UPDATE app_data.access_requests SET status = 'EXPIRED' WHERE id = %s;",
-                (exp_id,)
-            )
-            try:
-                self.immudb.append_audit_log(
-                    app_user="system",
-                    user_role="system",
-                    action="ACCESS_REQUEST:EXPIRED",
-                    target_table="access_requests",
-                    query_text=f"ACCESS AUTO-REVOKED: Request #{exp_id} for {clean_email} expired after designated duration.",
-                    execution_status="SUCCESS",
-                )
-            except Exception:
-                pass
+        rows, _, _ = self.postgres.execute_query(sql_active, (clean_email,))
+        if not rows:
+            return None
 
-        if expired_rows:
+        active_role = None
+        has_expired = False
+        for req_id, req_role, exp_at in rows:
+            if exp_at is not None and exp_at <= now:
+                has_expired = True
+                self.postgres.execute_query(
+                    "UPDATE app_data.access_requests SET status = 'EXPIRED' WHERE id = %s;",
+                    (req_id,)
+                )
+                try:
+                    self.immudb.append_audit_log(
+                        app_user="system",
+                        user_role="system",
+                        action="ACCESS_REQUEST:EXPIRED",
+                        target_table="access_requests",
+                        query_text=f"ACCESS AUTO-REVOKED: Request #{req_id} for {clean_email} expired after designated duration.",
+                        execution_status="SUCCESS",
+                    )
+                except Exception:
+                    pass
+            elif active_role is None:
+                active_role = req_role
+
+        if has_expired:
             self.postgres.clear_role_cache()
 
-        # 2. Check for active unexpired approved elevation
-        sql_active = """
-            SELECT requested_role
-            FROM app_data.access_requests
-            WHERE user_email = %s AND status = 'APPROVED' AND (expires_at IS NULL OR expires_at > %s)
-            ORDER BY expires_at DESC
-            LIMIT 1;
-        """
-        rows, _, _ = self.postgres.execute_query(sql_active, (clean_email, now))
-        if rows:
-            return rows[0][0]
-
-        return None
+        return active_role
 
     def _check_and_expire_active_requests(self):
         """Batch expires any active requests whose expires_at is past."""

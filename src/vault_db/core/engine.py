@@ -312,6 +312,8 @@ class VaultEngine:
                         action=analysis.action,
                         target_table=target_str,
                         is_sensitive=analysis.is_sensitive,
+                        base_role=base_role,
+                        is_elevated=is_elevated,
                     )
 
                     immudb_record = self.immudb.append_audit_log(
@@ -465,6 +467,8 @@ class VaultEngine:
             action=analysis.action,
             target_table=target_str,
             is_sensitive=is_sensitive_effective,
+            base_role=base_role,
+            is_elevated=is_elevated,
         )
 
         # 6. Cryptographically append successful audit record to immudb
