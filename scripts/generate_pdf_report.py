@@ -356,7 +356,7 @@ def build_pdf():
         "• <b>Dual-Store Synchronized Ledger vs. PostgreSQL Alone:</b> Storing audit logs solely in PostgreSQL was rejected because database administrators can bypass relational constraints. "
         "We paired PostgreSQL (for indexable B-tree search and pagination) with our append-only Merkle ledger (for mathematical non-repudiation).<br/>"
         "• <b>Server-Derived Identity vs. Client Session Claims:</b> Client requests are forbidden from declaring identity parameters. All identities are derived server-side from cryptographic signatures, eliminating client identity spoofing.<br/>"
-        "• <b>AST Dynamic Scoping vs. Database Views:</b> Dynamic query rewriting was chosen over creating separate database views per customer, preventing catalog lock contention and schema maintenance bloat.",
+        "• <b>Dynamic Scoping vs. Database Views:</b> Dynamic query rewriting was chosen over creating separate database views per customer, preventing catalog lock contention and schema maintenance bloat.",
         body_style
     ))
 
@@ -409,7 +409,7 @@ def build_pdf():
     story.append(Paragraph(
         "<b>High-Volume Empirical Evaluation (1,000 Queries):</b><br/>"
         "To satisfy the Development Track deliverables, we executed a rigorous high-volume benchmark using <code>scripts/benchmark_1000_queries.py</code>. "
-        "The benchmark executed 1,000 realistic enterprise banking queries traversing the complete middleware pipeline (AST parsing, RBAC, RLS rewriting, "
+        "The benchmark executed 1,000 realistic enterprise banking queries traversing the complete middleware pipeline (SQL parsing, RBAC, RLS rewriting, "
         "dynamic PII masking, PostgreSQL execution, and native Merkle tree cryptographic sealing). The measured performance results are summarized in Table 4.",
         body_style
     ))
@@ -458,7 +458,7 @@ def build_pdf():
         [Paragraph("Immutable Append-Only Ledger", td_bold), Paragraph("No (Mutable)", td_style), Paragraph("No (Plaintext files)", td_style), Paragraph("Yes (immudb Engine)", td_bold), Paragraph("Yes (Merkle Tree + Triggers)", td_bold)],
         [Paragraph("In-Flight Dynamic PII Masking", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (SSN Redaction)", td_bold), Paragraph("Yes (SSN Redaction)", td_bold)],
         [Paragraph("Client Identity Spoof Protection", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (RFC 7519 JWT Tokens)", td_bold), Paragraph("Yes (RFC 7519 JWT Tokens)", td_bold)],
-        [Paragraph("Dynamic Row-Level Security (RLS)", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (AST Query Rewrite)", td_bold), Paragraph("Yes (AST Query Rewrite)", td_bold)],
+        [Paragraph("Dynamic Row-Level Security (RLS)", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (Dynamic SQL Rewriting)", td_bold), Paragraph("Yes (Dynamic SQL Rewriting)", td_bold)],
         [Paragraph("Behavioral Anomaly Alerts", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (4 Rules + Alerts)", td_bold), Paragraph("Yes (4 Rules + Alerts)", td_bold)],
         [Paragraph("Certified Compliance PDF Export", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (GDPR/HIPAA PDF)", td_bold), Paragraph("Yes (GDPR/HIPAA PDF)", td_bold)],
     ]

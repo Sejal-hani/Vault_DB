@@ -158,7 +158,7 @@ VaultDB operates as a modular, layered security architecture positioned between 
 * **Native Pure-Python Merkle Engine vs. External Daemon**: Rather than requiring an external Go binary (immudb) with Docker or platform-specific binaries, we designed a native RFC 6962 Merkle tree engine. This guarantees 100% cross-platform portability, eliminates socket serialization latency, and ensures complete academic auditability.
 * **Dual-Store Synchronized Ledger vs. PostgreSQL Alone**: Storing audit logs solely in PostgreSQL was rejected because database administrators can bypass relational constraints. We paired PostgreSQL (for indexable B-tree search and pagination) with our append-only Merkle ledger (for mathematical non-repudiation).
 * **Server-Derived Identity vs. Client Session Claims**: Client requests are forbidden from declaring identity parameters (e.g. `{'user': 'alice'}`). All identities are derived server-side from cryptographic signatures, eliminating client identity spoofing.
-* **AST Dynamic Scoping vs. Database Views**: Dynamic query rewriting was chosen over creating separate database views per customer. Creating thousands of views in a multi-tenant banking database introduces catalog lock contention and schema maintenance bloat.
+* **Dynamic Query Scoping vs. Database Views**: Dynamic query rewriting was chosen over creating separate database views per customer. Creating thousands of views in a multi-tenant banking database introduces catalog lock contention and schema maintenance bloat.
 
 ---
 
@@ -237,7 +237,7 @@ VaultDB was validated against an automated test suite of 176 unit, integration, 
 * **Out-of-Band Relational Mutation**: Direct `UPDATE` or `DELETE` on `vault_audit.audit_logs` rejected by PostgreSQL triggers; manual database mutations flagged as `TAMPERED` by Merkle mirror matching.
 
 ### 6.2 High-Volume Empirical Evaluation (1,000 Queries)
-To satisfy the Development Track deliverables, we executed a rigorous high-volume benchmark using `scripts/benchmark_1000_queries.py`. The benchmark executed 1,000 realistic enterprise banking queries traversing the complete middleware pipeline (AST parsing, RBAC, RLS rewriting, dynamic PII masking, PostgreSQL execution, and native Merkle tree cryptographic sealing). The measured performance results are summarized in Table 4.
+To satisfy the Development Track deliverables, we executed a rigorous high-volume benchmark using `scripts/benchmark_1000_queries.py`. The benchmark executed 1,000 realistic enterprise banking queries traversing the complete middleware pipeline (SQL parsing, RBAC, RLS rewriting, dynamic PII masking, PostgreSQL execution, and native Merkle tree cryptographic sealing). The measured performance results are summarized in Table 4.
 
 | Benchmark Metric Parameter | Measured Operational Value | Compliance Result |
 | :--- | :--- | :--- |
@@ -270,7 +270,7 @@ To evaluate this trade-off, we measured raw PostgreSQL baseline execution agains
 | **Immutable Append-Only Ledger** | No (Mutable) | No (Plaintext files) | Yes (Merkle Tree + Triggers) |
 | **In-Flight Dynamic PII Masking** | No | No | Yes (SSN Redaction) |
 | **Client Identity Spoof Protection** | No | No | Yes (RFC 7519 JWT Tokens) |
-| **Dynamic Row-Level Security (RLS)** | No | No | Yes (AST Query Rewrite) |
+| **Dynamic Row-Level Security (RLS)** | No | No | Yes (Dynamic SQL Rewriting) |
 | **Behavioral Anomaly Alerts** | No | No | Yes (4 Rules + Alerts) |
 | **Certified Compliance PDF Export** | No | No | Yes (GDPR/HIPAA PDF) |
 

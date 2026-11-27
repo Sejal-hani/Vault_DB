@@ -256,7 +256,7 @@ def build_report():
     add_bullet("Native Pure-Python Merkle Engine vs. External Daemon: Rather than requiring an external Go binary (immudb) with Docker or platform-specific binaries, we designed a native RFC 6962 Merkle tree engine. This guarantees 100% cross-platform portability, eliminates socket serialization latency, and ensures complete academic auditability.")
     add_bullet("Dual-Store Synchronized Ledger vs. PostgreSQL Alone: Storing audit logs solely in PostgreSQL was rejected because database administrators can bypass relational constraints. We paired PostgreSQL (for indexable B-tree search and pagination) with our append-only Merkle ledger (for mathematical non-repudiation).")
     add_bullet("Server-Derived Identity vs. Client Session Claims: Client requests are forbidden from declaring identity parameters. All identities are derived server-side from cryptographic signatures, eliminating client identity spoofing.")
-    add_bullet("AST Dynamic Scoping vs. Database Views: Dynamic query rewriting was chosen over creating separate database views per customer, preventing catalog lock contention and schema maintenance bloat.")
+    add_bullet("Dynamic Scoping vs. Database Views: Dynamic query rewriting was chosen over creating separate database views per customer, preventing catalog lock contention and schema maintenance bloat.")
 
     # 5. Implementation Details
     add_section_h1("5. Implementation Details")
@@ -310,7 +310,7 @@ def build_report():
     add_body_p(
         "High-Volume Empirical Evaluation (1,000 Queries):\n"
         "To satisfy the Development Track deliverables, we executed a rigorous high-volume benchmark using scripts/benchmark_1000_queries.py. "
-        "The benchmark executed 1,000 realistic enterprise banking queries traversing the complete middleware pipeline (AST parsing, RBAC, RLS rewriting, "
+        "The benchmark executed 1,000 realistic enterprise banking queries traversing the complete middleware pipeline (SQL parsing, RBAC, RLS rewriting, "
         "dynamic PII masking, PostgreSQL execution, and native Merkle tree cryptographic sealing). The measured performance results are summarized in Table 4."
     )
 
@@ -371,7 +371,7 @@ def build_report():
         ("Immutable Append-Only Ledger", "No (Mutable)", "No (Plaintext files)", "Yes (immudb Engine)", "Yes (Merkle Tree + Triggers)"),
         ("In-Flight Dynamic PII Masking", "No", "No", "Yes (SSN Redaction)", "Yes (SSN Redaction)"),
         ("Client Identity Spoof Protection", "No", "No", "Yes (RFC 7519 JWT Tokens)", "Yes (RFC 7519 JWT Tokens)"),
-        ("Dynamic Row-Level Security (RLS)", "No", "No", "Yes (AST Query Rewrite)", "Yes (AST Query Rewrite)"),
+        ("Dynamic Row-Level Security (RLS)", "No", "No", "Yes (Dynamic SQL Rewriting)", "Yes (Dynamic SQL Rewriting)"),
         ("Behavioral Anomaly Alerts", "No", "No", "Yes (4 Rules + Alerts)", "Yes (4 Rules + Alerts)"),
         ("Certified Compliance PDF Export", "No", "No", "Yes (GDPR/HIPAA PDF)", "Yes (GDPR/HIPAA PDF)"),
     ]

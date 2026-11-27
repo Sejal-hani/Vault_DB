@@ -60,7 +60,7 @@ The course syllabus highlights the optional evaluation:
 | **External Dependencies** | None | None | `immudb.exe` (Port 3322) | **Zero (Embedded Python)** |
 | **In-Flight Dynamic PII Masking** | ❌ None | ❌ None | ✅ **Yes** (SSN Redaction) | ✅ **Yes** (SSN Redaction) |
 | **Client Identity Spoof Protection** | ❌ None (Trusts pool) | ❌ None (Trusts pool) | ✅ **Yes** (RFC 7519 JWT / PBKDF2) | ✅ **Yes** (RFC 7519 JWT / PBKDF2) |
-| **Dynamic Row-Level Security (RLS)**| ❌ None (Manual WHERE) | ❌ None | ✅ **Yes** (AST Query Rewrite) | ✅ **Yes** (AST Query Rewrite) |
+| **Dynamic Row-Level Security (RLS)**| ❌ None (Manual WHERE) | ❌ None | ✅ **Yes** (Dynamic SQL Rewriting) | ✅ **Yes** (Dynamic SQL Rewriting) |
 | **Behavioral Anomaly Alerts** | ❌ None | ❌ None | ✅ **Yes** (4 Rules + Alerts) | ✅ **Yes** (4 Rules + Alerts) |
 | **Certified Compliance PDF Export** | ❌ None | ❌ None | ✅ **Yes** (GDPR/HIPAA PDF) | ✅ **Yes** (GDPR/HIPAA PDF) |
 | **Tamper Detection Accuracy** | ❌ 0% (Silent edits) | ❌ 0% (File edits silent) | ✅ **100%** (Cryptographic) | ✅ **100%** (Cryptographic) |

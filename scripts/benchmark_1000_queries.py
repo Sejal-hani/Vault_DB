@@ -30,7 +30,7 @@ logging.basicConfig(level=logging.WARNING)
 def measure_baseline_postgres(num_queries: int = 500):
     """
     Measures raw PostgreSQL execution latency on the exact same authorized query workload
-    without any VaultDB middleware proxy layers (no AST parsing, no RBAC, no RLS rewriting,
+    without any VaultDB middleware proxy layers (no SQL parsing, no RBAC, no RLS rewriting,
     no PII masking, no Merkle tree commitments).
     """
     print(f"\n--- Measuring Baseline Raw PostgreSQL Performance ({num_queries} Queries) ---")
@@ -277,7 +277,7 @@ def run_benchmark(num_queries: int = 1000):
             "security_tradeoff_summary": (
                 "While pgAudit incurs negligible logging latency by flushing unindexed plaintext strings to disk, "
                 "it provides zero tamper resistance against DBAs or root users, no cryptographic Merkle inclusion proofs, "
-                "no dynamic PII masking, no customer tenant RLS rewriting, and no AST SQL injection firewall. "
+                "no dynamic PII masking, no customer tenant RLS rewriting, and no SQL injection firewall. "
                 "VaultDB's measured overhead provides full zero-trust validation, SHA-256 Merkle tree root sealing, "
                 "logarithmic inclusion proofs, and real-time DBA tamper detection."
             )
@@ -350,7 +350,7 @@ The course syllabus highlights the optional evaluation:
 | **Cryptographic Inclusion Proofs** | ❌ **None** | ✅ **Yes** ($\mathcal{{O}}(\\log N)$ Merkle audit paths) |
 | **Client Identity Spoofing Protection** | ❌ **None** (Trusts connection pool header) | ✅ **Server-Derived Identity** (RFC 7519 JWT & PBKDF2) |
 | **In-Flight Dynamic PII Masking** | ❌ **None** (Plaintext PII emitted to client) | ✅ **Yes** (SSNs redacted to `***-**-1234`) |
-| **Row-Level Security (Tenant Isolation)** | ❌ **Manual** (Application-dependent) | ✅ **Automatic** (AST rewriter injects customer boundaries) |
+| **Row-Level Security (Tenant Isolation)** | ❌ **Manual** (Application-dependent) | ✅ **Automatic** (Dynamic query rewriter injects customer boundaries) |
 | **SQL Injection Firewall** | ❌ **None** (Logs query post-execution) | ✅ **Pre-Execution Firewall** (Blocks stacked DDL injections) |
 | **Median Latency Overhead (P50)** | **~0.5 - 1.0 ms** | **+{overhead_p50_ms:.2f} ms** |
 | **Compliance Readiness** | ❌ Fails GDPR Art. 30 & HIPAA Audit Non-Repudiation | ✅ Satisfies GDPR, HIPAA, and PCI-DSS Requirement 10.2 |
