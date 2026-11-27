@@ -48,3 +48,7 @@ bin/
 *.so
 *.dylib
 *.bin
+
+# Markdown Reports
+benchmarks/*.md
+docs/*.md
