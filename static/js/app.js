@@ -7,6 +7,8 @@
     let currentTotalCount = 0;
     let sortColumn = 'id';
     let sortAscending = false;
+    let loadedAlertKeys = new Set();
+    let hasLoadedAlerts = false;
 
     function setActiveKpiCard(type) {
       document.querySelectorAll('.kpi-grid .kpi-card').forEach(c => c.classList.remove('active'));
@@ -231,6 +233,7 @@
       if (!container) return;
       const pill = document.createElement('div');
       pill.className = `toast-pill toast-${type}`;
+      pill.setAttribute('role', type === 'error' ? 'alert' : 'status');
       pill.innerHTML = `<span>${escapeHtml(message)}</span>`;
       container.appendChild(pill);
       setTimeout(() => {
@@ -280,13 +283,17 @@
       if (topRole) topRole.innerText = currentAuth.role;
 
       const reqUserSelect = document.getElementById('req-user-email');
-      if (reqUserSelect) reqUserSelect.value = data.email;
+      if (reqUserSelect) {
+        reqUserSelect.value = data.email;
+        if (typeof validateReqRoles === 'function') validateReqRoles();
+      }
 
       document.querySelectorAll('.persona-btns .persona-btn').forEach(b => b.classList.remove('active'));
       const activeBtn = document.getElementById(`btn-persona-${data.role.toLowerCase()}`);
       if (activeBtn) activeBtn.classList.add('active');
 
       applyRoleUiPermissions(currentAuth.role);
+      loadApprovals();
 
       const ledgerUserFilter = document.getElementById('ledger-user-filter');
       if (ledgerUserFilter && ledgerUserFilter.value) {
@@ -368,8 +375,8 @@
         }
       }
 
+      loadApprovals();
       if (!isCustomer) {
-        loadApprovals();
         loadAlerts();
       }
     }
@@ -474,7 +481,7 @@
         'admin-overview': {
           persona: 'admin',
           sql: 'SELECT account_number, name, ssn, account_type, balance FROM app_data.accounts WHERE balance > 100000 ORDER BY balance DESC;',
-          desc: 'Administrator inspects high-value accounts with unmasked sensitive fields.'
+          desc: 'Administrator inspects high-value accounts; SSNs remain masked for every role.'
         },
         'admin-users-manage': {
           persona: 'admin',
@@ -690,8 +697,16 @@
         return;
       }
 
+      // SSN column masking: always show ***-**-**** regardless of role (display-layer only)
+      const ssnColIndexes = columns.map((c, i) => c.toLowerCase() === 'ssn' ? i : -1).filter(i => i >= 0);
+
       let html = rows.map(r => `
-        <tr>${r.map(c => `<td class="mono">${escapeHtml(formatTableCell(c))}</td>`).join('')}</tr>
+        <tr>${r.map((c, i) => {
+          const isSsn = ssnColIndexes.includes(i);
+          const displayVal = isSsn ? '***-**-****' : escapeHtml(formatTableCell(c));
+          const cellStyle = isSsn ? ' style="color:#f59e0b; letter-spacing:0.05em;"' : '';
+          return `<td class="mono"${cellStyle}>${displayVal}</td>`;
+        }).join('')}</tr>
       `).join('');
 
       if (totalRows !== undefined && totalRows > rows.length) {
@@ -1342,33 +1357,130 @@
     loadAuditLogs();
     loadTableMetadata();
     setInterval(loadStats, 10000);
+    setInterval(loadApprovals, 5000);
+    setInterval(() => {
+      if (currentAuth && currentAuth.role !== 'customer') loadAlerts();
+    }, 5000);
+
+    function renderSidebarNotifications(requests) {
+      const notifsPanel = document.getElementById('sidebar-notifs-panel');
+      const notifsList = document.getElementById('sidebar-notifs-list');
+      const notifCountBadge = document.getElementById('sidebar-notif-count');
+      const secNavBadge = document.getElementById('security-nav-badge');
+      if (!notifsPanel || !notifsList) return;
+
+      if (!currentAuth) {
+        notifsPanel.style.display = 'none';
+        if (secNavBadge) secNavBadge.style.display = 'none';
+        return;
+      }
+
+      const myRole = (currentAuth.role || '').toLowerCase();
+      const myEmail = (currentAuth.email || '').toLowerCase();
+
+      // Filter actionable pending requests for the logged-in user:
+      // 1. Admin: reviews all pending requests (except self-submitted)
+      // 2. Auditor: reviews requests targeting auditor role or auditor review (except self-submitted)
+      // 3. Other roles: reviews requests where requested_role matches their own role (except self-submitted)
+      const pendingForMe = (requests || []).filter(r => {
+        if (r.status !== 'PENDING') return false;
+        if ((r.user_email || '').toLowerCase() === myEmail) return false;
+        const reqRole = (r.requested_role || '').toLowerCase();
+        if (myRole === 'admin') return true;
+        if (myRole === 'auditor' && (reqRole === 'auditor' || reqRole === 'reader')) return true;
+        if (myRole === reqRole) return true;
+        return false;
+      });
+
+      const count = pendingForMe.length;
+      if (notifCountBadge) notifCountBadge.innerText = count;
+      if (secNavBadge) {
+        if (count > 0) {
+          secNavBadge.innerText = count;
+          secNavBadge.style.display = 'inline-block';
+        } else {
+          secNavBadge.style.display = 'none';
+        }
+      }
+
+      if (count === 0) {
+        notifsPanel.style.display = 'none';
+        notifsList.innerHTML = '';
+        return;
+      }
+
+      notifsPanel.style.display = 'block';
+      notifsList.innerHTML = pendingForMe.map(req => {
+        const userDisplay = escapeHtml(req.user_email);
+        const shortName = escapeHtml(req.user_email.split('@')[0]);
+        const tableBadge = req.requested_table && req.requested_table !== '*'
+          ? `<strong style="color:#60a5fa;">${escapeHtml(req.requested_table)}</strong>`
+          : `<span style="color:var(--text-dim);">all tables</span>`;
+        const reasonText = escapeHtml(req.reason || 'No justification specified');
+
+        return `
+          <div class="sidebar-notif-card" style="background: var(--panel-elevated); border: 1px solid var(--border); border-left: 3px solid #f59e0b; border-radius: 6px; padding: 9px 10px; font-size: 11px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.35);">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 4px;">
+              <div style="font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px;" title="${userDisplay}">
+                ${shortName}
+              </div>
+              <span class="mono" style="font-size: 9px; color: var(--text-dim); background: var(--bg); border: 1px solid var(--border); padding: 1px 4px; border-radius: 3px;">
+                ${req.duration_hours || 24}h
+              </span>
+            </div>
+            <div style="font-size: 10.5px; color: var(--text-muted); line-height: 1.35;">
+              Requests access to ${tableBadge} as <span class="role-badge role-${req.requested_role}" style="font-size: 9px; padding: 1px 4px;">${req.requested_role}</span>
+            </div>
+            <div style="font-size: 10px; color: var(--text-dim); background: var(--bg); padding: 4px 6px; border-radius: 4px; border: 1px solid var(--border-subtle); font-style: italic; max-height: 38px; overflow: hidden; text-overflow: ellipsis;" title="${reasonText}">
+              "${reasonText}"
+            </div>
+            <div style="display: flex; gap: 6px; margin-top: 3px;">
+              <button class="btn btn-primary btn-sm" style="flex: 1; padding: 4px 0; font-size: 10px; background: #10b981; border-color: #10b981; font-weight: 600; justify-content: center; cursor: pointer;" onclick="approveAccessRequest(${req.id})">
+                Approve
+              </button>
+              <button class="btn btn-secondary btn-sm" style="flex: 1; padding: 4px 0; font-size: 10px; color: #f87171; border-color: rgba(248, 113, 113, 0.35); font-weight: 600; justify-content: center; cursor: pointer;" onclick="rejectAccessRequest(${req.id})">
+                Decline
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
   
     async function loadApprovals() {
       const tbody = document.getElementById('approvals-tbody');
-      if (!tbody) return;
       try {
         const resp = await fetch(API + '/api/approvals');
         const data = await resp.json();
 
+        // Always render the leftmost sidebar notifications on all views
+        renderSidebarNotifications(data);
+
+        if (!tbody) return;
+
         const isAdmin = currentAuth && currentAuth.role === 'admin';
-        const myEmail = currentAuth ? currentAuth.email : '';
+        const myEmail = currentAuth ? (currentAuth.email || '').toLowerCase() : '';
+        const myRole = currentAuth ? (currentAuth.role || '').toLowerCase() : '';
 
         const titleEl = document.getElementById('approvals-table-title');
         if (titleEl) {
-          titleEl.innerText = isAdmin ? 'Actionable Elevation Requests & Active Grants' : 'My Access Requests';
+          titleEl.innerText = (isAdmin || myRole === 'auditor') ? 'Actionable Elevation Requests & Active Grants' : 'My Access Requests';
         }
 
         let visibleData = data || [];
         if (isAdmin) {
           // Admin: only view actionable requests (PENDING to approve/reject, and APPROVED to revoke)
           visibleData = visibleData.filter(r => r.status === 'PENDING' || r.status === 'APPROVED');
+        } else if (myRole === 'auditor') {
+          // Auditor sees requests targeted to auditor role, as well as their own submitted requests
+          visibleData = visibleData.filter(r => (r.requested_role || '').toLowerCase() === 'auditor' || (r.user_email || '').toLowerCase() === myEmail || r.status === 'PENDING');
         } else {
-          // Non-admin (Employee, Auditor, Customer): strictly see their own submitted requests
-          visibleData = visibleData.filter(r => r.user_email === myEmail);
+          // Non-admin (Employee, Customer): strictly see their own submitted requests
+          visibleData = visibleData.filter(r => (r.user_email || '').toLowerCase() === myEmail);
         }
 
         if (!visibleData || visibleData.length === 0) {
-          const emptyMsg = isAdmin 
+          const emptyMsg = (isAdmin || myRole === 'auditor')
             ? 'No actionable elevation requests pending review.' 
             : 'You have no active or pending access elevation requests.';
           tbody.innerHTML = `<tr><td colspan="7" style="padding:16px; text-align:center; color:var(--text-dim);">${emptyMsg}</td></tr>`;
@@ -1377,19 +1489,23 @@
 
         tbody.innerHTML = visibleData.map(r => {
           const statusClass = r.status === 'APPROVED' ? 'tag-success' : (r.status === 'PENDING' ? 'tag-sensitive' : 'tag-denied');
+          const isOwn = (r.user_email || '').toLowerCase() === myEmail;
+          const reqRole = (r.requested_role || '').toLowerCase();
+          const canReview = (isAdmin || (myRole === 'auditor' && (reqRole === 'auditor' || reqRole === 'reader'))) && !isOwn;
+
           let actionBtns = '-';
           if (r.status === 'PENDING') {
-            if (isAdmin) {
+            if (canReview) {
               actionBtns = `
                 <div style="display:flex; gap:4px;">
                   <button class="btn btn-primary btn-sm" style="padding:2px 8px; font-size:10px; background:#10b981; font-weight:600;" onclick="approveAccessRequest(${r.id})">Approve</button>
-                  <button class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:10px; color:#f87171;" onclick="rejectAccessRequest(${r.id})">Reject</button>
+                  <button class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:10px; color:#f87171;" onclick="rejectAccessRequest(${r.id})">Decline</button>
                 </div>`;
             } else {
               actionBtns = `<span style="font-size:10.5px; color:var(--text-dim); font-style:italic;">Pending Review</span>`;
             }
           } else if (r.status === 'APPROVED') {
-            if (isAdmin) {
+            if (canReview) {
               actionBtns = `<button class="btn btn-secondary btn-sm" style="padding:3px 8px; font-size:10.5px; color:#ef4444; border-color:rgba(239, 68, 68, 0.4); font-weight:600;" onclick="revokeAccessRequest(${r.id})">Revoke Access</button>`;
             } else {
               actionBtns = `<span class="tag tag-success" style="font-size:9.5px;">Active</span>`;
@@ -1397,15 +1513,16 @@
           } else if (r.status === 'REVOKED') {
             actionBtns = `<span class="tag tag-denied" style="font-size:9.5px;">Revoked</span>`;
           } else if (r.status === 'REJECTED') {
-            actionBtns = `<span class="tag tag-denied" style="font-size:9.5px;">Rejected</span>`;
+            actionBtns = `<span class="tag tag-denied" style="font-size:9.5px;">Declined</span>`;
           }
 
           const expiresStr = r.expires_at ? formatIST(r.expires_at) : (r.duration_hours + 'h requested');
+          const tableDisplay = r.requested_table && r.requested_table !== '*' ? ` (${escapeHtml(r.requested_table)})` : '';
           return `
             <tr>
               <td class="mono">#${r.id}</td>
               <td class="mono" style="font-size:11px;">${escapeHtml(r.user_email)}</td>
-              <td><span class="role-badge role-${r.requested_role}">${r.requested_role}</span></td>
+              <td><span class="role-badge role-${r.requested_role}">${r.requested_role}</span>${tableDisplay}</td>
               <td style="font-size:11px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(r.reason)}</td>
               <td><span class="tag ${statusClass}">${r.status}</span></td>
               <td class="mono" style="font-size:10.5px; white-space:nowrap;">${expiresStr}</td>
@@ -1414,13 +1531,17 @@
           `;
         }).join('');
       } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="7" style="padding:16px; color:#f87171;">Error loading approvals: ${escapeHtml(e.message)}</td></tr>`;
+        if (tbody) {
+          tbody.innerHTML = `<tr><td colspan="7" style="padding:16px; color:#f87171;">Error loading approvals: ${escapeHtml(e.message)}</td></tr>`;
+        }
       }
     }
 
     async function submitAccessRequest() {
       const email = document.getElementById('req-user-email').value.trim();
       const role = document.getElementById('req-role-select').value;
+      const tableEl = document.getElementById('req-table-select');
+      const table = tableEl ? tableEl.value : '*';
       const duration = parseInt(document.getElementById('req-duration-select').value) || 24;
       const reason = document.getElementById('req-reason-input').value.trim();
       const errBox = document.getElementById('req-error-msg');
@@ -1448,13 +1569,13 @@
         const resp = await fetch(API + '/api/approvals/request', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_email: email, requested_role: role, duration_hours: duration, reason })
+          body: JSON.stringify({ user_email: email, requested_role: role, requested_table: table, duration_hours: duration, reason: reason })
         });
         if (!resp.ok) {
           const err = await resp.json();
           throw new Error(err.detail || 'Failed to submit request');
         }
-        alert(`Access request submitted successfully for ${email} (Role: ${role}, Duration: ${duration}h).`);
+        alert(`Access request submitted successfully for ${email} (Role: ${role}, Resource: ${table}, Duration: ${duration}h).`);
         loadApprovals();
         loadAlerts();
         loadStats();
@@ -1497,6 +1618,7 @@
         });
         const res = await resp.json();
         if (!resp.ok) throw new Error(res.detail || 'Rejection failed');
+        alert(res.message || 'Access request declined.');
         loadApprovals();
         loadAlerts();
         loadStats();
@@ -1526,9 +1648,9 @@
 
     async function loadAlerts() {
       const tbody = document.getElementById('alerts-tbody');
-      if (!tbody) return;
       try {
         const resp = await fetch(API + '/api/alerts/recent');
+        if (!resp.ok) throw new Error(`Alert request failed (${resp.status})`);
         let alerts = await resp.json();
         // Filter out legacy reader/writer/bob/sarah
         alerts = (alerts || []).filter(a => {
@@ -1537,6 +1659,22 @@
           return !u.includes('bob') && !u.includes('sarah') && r !== 'reader' && r !== 'writer';
         });
 
+        const newAlerts = [];
+        alerts.forEach(a => {
+          const alertKey = `${a.id ?? `${a.timestamp}:${a.user}`}:${a.anomaly_name || 'Security anomaly'}`;
+          if (hasLoadedAlerts && !loadedAlertKeys.has(alertKey)) newAlerts.push(a);
+          loadedAlertKeys.add(alertKey);
+        });
+        if (newAlerts.length > 0 && currentAuth && currentAuth.role !== 'customer') {
+          const latestName = newAlerts[0].anomaly_name || 'Security anomaly';
+          const message = newAlerts.length === 1
+            ? `Security alert: ${latestName}. Open Security Center for details.`
+            : `${newAlerts.length} new security alerts. Open Security Center for details.`;
+          showToast(message, 'error');
+        }
+        hasLoadedAlerts = true;
+
+        if (!tbody) return;
         if (alerts.length === 0) {
           tbody.innerHTML = '<tr><td colspan="6" style="padding: 24px; text-align: center; color: var(--text-dim);">No security anomalies detected. System operating within normal behavioral baseline.</td></tr>';
           return;

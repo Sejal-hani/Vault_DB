@@ -1,6 +1,6 @@
 """
 VaultDB Dynamic Data Masking Module
-Redacts sensitive customer PII attributes (SSN) for unprivileged roles
+Redacts sensitive customer PII attributes (SSN) for all roles
 and strips credential secrets (password_hash, api_key) from all query results.
 """
 
@@ -70,26 +70,13 @@ def mask_tabular_results(
 ) -> Tuple[List[List[Any]], bool, List[str]]:
     """
     Evaluates result columns, strips hidden credential columns (password_hash, api_key),
-    and dynamically masks sensitive PII fields (SSN) for unprivileged roles.
-    Only the authorized 'admin' role receives decrypted business data.
+    and dynamically masks sensitive PII fields (SSN) for every role.
     Returns (masked_rows, was_masked, masked_column_names).
     """
     # 1. Strip hidden credentials (password_hash, api_key) for ALL roles
     columns, rows = strip_hidden_columns(columns, rows)
 
-    clean_role = user_role.lower()
-    if clean_role == "admin":
-        # Privileged admin role sees decrypted business data
-        new_rows = []
-        for row in rows:
-            row_copy = list(row)
-            for idx, col in enumerate(columns):
-                if "ssn" in col.lower() and idx < len(row_copy):
-                    row_copy[idx] = decrypt_field(row_copy[idx])
-            new_rows.append(row_copy)
-        return new_rows, False, []
-
-    # 2. Identify sensitive columns requiring masking for unprivileged personas
+    # 2. Identify sensitive columns requiring masking
     masked_cols = []
     mask_actions = {}
 

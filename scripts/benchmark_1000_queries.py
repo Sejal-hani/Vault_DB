@@ -14,7 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
 from src.vault_db.core.engine import VaultEngine
-from src.vault_db.core.rbac import AccessDeniedError
+from src.vault_db.core.rbac import AccessDeniedError, QueryExecutionError
 
 
 def run_benchmark(num_queries: int = 1000):
@@ -41,13 +41,14 @@ def run_benchmark(num_queries: int = 1000):
         ("alice@bank.com", "INSERT INTO app_data.transactions (account_id, amount) VALUES (1, 500);"),
 
         # Sensitive field queries (should be flagged as sensitive)
-        ("admin@bank.com", "SELECT email, password FROM app_data.users;"),
+        ("admin@bank.com", "SELECT email, password_hash FROM app_data.users;"),
     ]
 
     # Counters to track benchmark statistics
     latencies = []
     success_count = 0
     denied_count = 0
+    error_count = 0
     sensitive_count = 0
 
     # Step 3: Run the benchmark loop and measure execution time
@@ -75,10 +76,11 @@ def run_benchmark(num_queries: int = 1000):
             latencies.append(elapsed_ms)
             denied_count += 1
 
-        except Exception:
-            # Any other expected database errors
+        except QueryExecutionError:
+            # Database errors are audited by the engine and counted separately.
             elapsed_ms = (time.perf_counter() - query_start) * 1000
             latencies.append(elapsed_ms)
+            error_count += 1
 
         # Print progress every 200 queries
         if i % 200 == 0 or i == num_queries:
@@ -109,11 +111,21 @@ def run_benchmark(num_queries: int = 1000):
     print(f"99th Percentile Latency (P99):{p99_latency:.2f} ms")
     print(f"Authorized Queries (SUCCESS): {success_count}")
     print(f"Blocked Violations (DENIED):  {denied_count}")
+    print(f"Database Errors (ERROR):      {error_count}")
+    print(f"Classified Query Attempts:    {success_count + denied_count + error_count}")
     print(f"Sensitive Queries Flagged:    {sensitive_count}")
     print(f"Starting immudb Height:       #{initial_state['tx_id']}")
     print(f"Final immudb Height:          #{final_state['tx_id']}")
     print(f"Transactions Committed:       {total_committed}")
     print(f"Final Merkle Root Hash:       {final_state['root_hash']}")
+    if success_count + denied_count + error_count != num_queries:
+        raise RuntimeError("The benchmark did not classify every query attempt.")
+    if error_count:
+        raise RuntimeError(f"The benchmark had {error_count} SQL execution error(s).")
+    if total_committed < num_queries:
+        raise RuntimeError(
+            f"Only {total_committed} ledger transactions were committed for {num_queries} attempts."
+        )
 
     # Step 7: Cryptographically verify the last committed transaction
     print("\nVerifying cryptographic proof on latest committed record...")
@@ -122,6 +134,8 @@ def run_benchmark(num_queries: int = 1000):
         proof = engine.verify_audit_log(recent_logs[0]["id"])
         print(f"Merkle Proof Valid:           {proof['verified']}")
         print(f"Tamper Detected:              {proof['tamper_detected']}")
+    else:
+        raise RuntimeError("No audit record was available to verify after the benchmark.")
 
     engine.close()
 

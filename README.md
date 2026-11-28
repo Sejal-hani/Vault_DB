@@ -8,7 +8,7 @@
 [![immudb](https://img.shields.io/badge/immudb-Cryptographic%20Merkle%20Ledger-green?logo=database)](https://immudb.io/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Test%20Suite-160%20Passed-success)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-162%20passed-success)](tests/)
 [![Compliance](https://img.shields.io/badge/Compliance-GDPR%20|%20HIPAA%20|%20PCI--DSS-orange)](#11-regulatory-compliance-mapping)
 [![Release](https://img.shields.io/badge/Release-v1.1--report-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/v1.1-report)
 [![Grading Tag](https://img.shields.io/badge/Grading%20Tag-v1.0--report-success?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/v1.0-report)
@@ -28,6 +28,7 @@
 ## Table of Contents
 
 - [1. Product Overview](#1-product-overview)
+- [Project Brief Delivery Snapshot](#project-brief-delivery-snapshot)
 - [2. Product Demonstration](#2-product-demonstration)
 - [3. System Architecture & Dual-Storage Engine](#3-system-architecture--dual-storage-engine)
 - [4. Core Capabilities](#4-core-capabilities)
@@ -51,7 +52,159 @@ Traditional database architectures remain vulnerable to three primary attack vec
 2. **Client-Side Identity Spoofing**: Trusting client applications to declare their identity in SQL sessions invites privilege escalation and impersonation.
 3. **Reconnaissance Blind Spots**: Denied access attempts, cross-tenant queries, and multi-statement SQL injection attempts are frequently omitted from forensic logging.
 
-**VaultDB** functions as a high-performance, transparent security middleware proxy between client applications and database infrastructure. Every query is parsed at the AST level, evaluated under server-derived zero-trust identity, dynamically scoped to tenant boundaries, masked for sensitive PII, and committed simultaneously to an append-only [immudb](https://immudb.io/) cryptographic Merkle tree ledger and a [PostgreSQL](https://www.postgresql.org/) relational mirror.
+**VaultDB** functions as a security middleware layer between client applications and database infrastructure. Every query submitted through VaultDB is parsed at the AST level, evaluated under server-derived identity and access policy, dynamically scoped to tenant boundaries where applicable, masked for sensitive PII, and recorded in an append-only [immudb](https://immudb.io/) cryptographic Merkle tree ledger with a [PostgreSQL](https://www.postgresql.org/) relational mirror. SQL sent directly to PostgreSQL outside VaultDB is not intercepted.
+
+### Project Brief Delivery Snapshot
+
+This is an academic/demo security middleware, not a certified GDPR, HIPAA, or PCI-DSS product. The status below distinguishes implemented features from guarantees or measurements that still need stronger evidence.
+
+#### 4. Requirements
+
+| ID | V1 functional requirement | Status | Implementation/evidence |
+| :--- | :--- | :--- | :--- |
+| FR1 | Record query identity, SQL, time, target, and outcome | **Partial** | Queries submitted through VaultDB are logged, including denied and SQL-error attempts; durable records include rows affected. It does not intercept SQL sent directly to PostgreSQL by other applications or store returned row contents. |
+| FR2 | Keep an immutable audit history | **Partial** | Audit entries are appended to immudb and mirrored to PostgreSQL; PostgreSQL triggers reject ordinary updates, deletes, and truncates. A PostgreSQL superuser can bypass triggers, and the two-store write is not a distributed atomic transaction; verification detects mirror differences rather than making every system-level alteration impossible. |
+| FR3 | Enforce role-based table and operation access | **Implemented** | Server-side RBAC applies to VaultDB query execution. The project includes admin, writer, and reader policies as well as auditor, employee, and customer roles. |
+| FR4 | Display, filter, and sort audit records | **Implemented** | The dashboard and API support user, table, status/sensitivity, and time-range filtering, with newest records shown first. |
+| FR5 | Detect and flag sensitive queries | **Implemented** | SQL analysis identifies sensitive fields; records are flagged in the audit ledger and exposed in the dashboard. |
+| FR6 | Export compliance reports | **Implemented** | The API and dashboard generate filtered PDF audit reports. |
+| FR7 | Test PostgreSQL, access control, and 1,000+ queries | **Implemented and verified** | The full suite passed (162 tests); the corrected 1,000-query benchmark classified all attempts, reported zero SQL errors, and committed 1,000 ledger transactions. |
+
+#### Non-functional targets and evidence
+
+| ID | Target | Recorded result | Assessment |
+| :--- | :--- | :--- | :--- |
+| NFR1 | Complete a 1,000-query mixed workload with P95 latency at or below 150 ms | Corrected rerun: P95 168.16 ms | **Not met in the latest run.** |
+| NFR2 | Keep estimated middleware overhead below 5 ms per query | 25 warmed reads: direct PostgreSQL P50 0.22 ms; full VaultDB P50 82.72 ms; estimated difference 82.50 ms | **Not met.** This is synchronous end-to-end overhead, not a component-only profile. |
+| NFR3 | Return a 100,000-row query result through the middleware | `test_query_returns_one_hundred_thousand_rows` returned 100,000 generated rows via the API | **Met for result volume.** This tests generated results, not a 100,000-row persisted banking dataset. |
+
+These are evaluation targets, not production SLAs. The corrected benchmark ran on Windows 10, Python 3.14.0, PostgreSQL 16.4, immudb 1.9.5, and an Intel Core i5-13420H. The benchmark is a sequential local run; the app data contained 24 transaction rows at the start.
+
+#### 5. Architecture and design
+
+```mermaid
+flowchart LR
+    User["Operator / Client"] --> UI["Web Console or Python SDK"]
+    UI --> API["FastAPI: Authentication, Query, Audit, Reports"]
+    API --> Engine["VaultEngine"]
+    Engine --> Parser["SQL Parser / Firewall"]
+    Engine --> Policy["RBAC, RLS, Masking, Anomaly Detection"]
+    Engine --> PG[("PostgreSQL: Business Data + Audit Mirror")]
+    Engine --> Immu[("immudb: Append-only Audit Ledger")]
+    API --> PDF["PDF Report Generator"]
+    PDF --> UI
+```
+
+Simplified data model (`db/schema.sql`):
+
+```mermaid
+erDiagram
+    USERS ||--o{ ACCOUNTS : owns
+    ACCOUNTS ||--o{ TRANSACTIONS : records
+    USERS ||--o{ ACCESS_REQUESTS : submits
+    USERS {
+        int id PK
+        string email UK
+        string role
+    }
+    ACCOUNTS {
+        int id PK
+        int user_id FK
+        string account_number UK
+        string ssn
+    }
+    TRANSACTIONS {
+        int id PK
+        int account_id FK
+        decimal amount
+    }
+    ACCESS_REQUESTS {
+        int id PK
+        string user_email FK
+        string status
+        datetime expires_at
+    }
+    AUDIT_LOGS {
+        int log_id PK
+        string app_user
+        string query_text
+        string execution_status
+        int rows_affected
+        int immudb_tx_id
+    }
+```
+
+Audit records are stored in `vault_audit.audit_logs` and independently keyed in immudb; the simplified diagram omits that cross-store relationship because it is not a PostgreSQL foreign key.
+
+**Key design decisions**
+
+* **PostgreSQL mirror plus immudb ledger:** PostgreSQL supports application data and searchable audit views; immudb provides append-only transactions and verifiable proofs. A PostgreSQL-only log was rejected because a database operator could rewrite it. The trade-off is extra write latency and possible divergence between stores, which the verification endpoint checks.
+* **Inline SQL parsing and policy enforcement:** VaultDB inspects and authorizes requests before PostgreSQL execution so it can reject unsafe statements and apply role/tenant rules. Relying only on application-supplied SQL conventions was rejected because callers could omit them. The current protection applies only to queries sent through VaultDB.
+* **Synchronous audit commits:** Audit writes are made as part of the query path to return a ledger receipt with the result. Asynchronous logging was rejected for the demo because a query could otherwise succeed before its audit record exists; the cost is higher end-to-end latency.
+
+#### 6. Implementation
+
+| Area | Technology |
+| :--- | :--- |
+| Runtime | Python 3.10+ (benchmark record: 3.12.7) |
+| API | FastAPI `>=0.110`, Uvicorn `>=0.30` |
+| Relational storage | PostgreSQL 16.x (benchmark record), Psycopg `>=3.2` |
+| Immutable ledger | immudb 1.5+, `immudb-py >=1.5` |
+| Web UI | HTML, CSS, and vanilla JavaScript |
+| Reports and tests | ReportLab `>=4.0`, pytest `>=8.0` |
+
+**Hardest implementation areas**
+
+1. **Consistent audit evidence:** Each request is logged in immudb and mirrored to PostgreSQL, with transaction references used for later cross-checking. Separate storage systems cannot be treated as one atomic commit, so verification is essential.
+2. **Policy enforcement on SQL:** The parser extracts actions, tables, and sensitive fields before execution; RBAC and customer row scoping are applied before PostgreSQL receives an allowed query.
+3. **Useful compliance review:** The API filters and paginates ledger records, links alerts to audit entries, verifies Merkle proofs, and produces PDF exports from selected records.
+
+| V1 feature | Status |
+| :--- | :--- |
+| Query logging middleware | **Partial** — covers VaultDB-routed queries; does not observe direct PostgreSQL access. |
+| Immutable audit log | **Partial** — append-only ledger and relational guards are implemented; not an absolute guarantee against host/system administrators or cross-store failures. |
+| Access control | **Implemented** — server-side role and operation policies are enforced. |
+| Audit dashboard and filters | **Implemented** — query history, filtering, sorting, and pagination are available. |
+| Sensitive-query detection | **Implemented** — sensitive fields are flagged in audit records. |
+| PDF compliance export | **Implemented** — filtered audit PDF generation is available. |
+| PostgreSQL / RBAC / 1,000-query verification | **Implemented and verified** — 162 tests passed; the corrected benchmark classified and committed all 1,000 attempts with zero SQL errors. |
+| Demo video | **Linked** — the video link is provided below; duration and checklist coverage are not verified here. |
+
+#### 7. Testing and evaluation
+
+| What to test | Existing evidence | Result represented in this README |
+| :--- | :--- | :--- |
+| API health, query execution, audit filters, verification, PDF response, 100,000-row result | `tests/test_api.py` | Passed in the 162-test full-suite run. |
+| Role permissions and denied operations | `tests/test_rbac.py`, `tests/test_enterprise_security.py` | Passed in the 162-test full-suite run. |
+| PostgreSQL audit-log mutation protection and SQL attack cases | `tests/test_attack_vectors.py` | Passed for tested database roles; this does not establish immunity to superusers. |
+| immudb append/read/proof verification | `tests/test_immudb.py` | Passed in the 162-test full-suite run. |
+| Throughput and latency | `scripts/benchmark_1000_queries.py`, `benchmarks/benchmark_results.json` | Corrected 1,000-query run recorded below. |
+
+**Corrected benchmark CLI summary** — run on 2026-11-29 after fixing SQL-error audit logging and the invalid benchmark column:
+
+```text
+Total Queries Executed:       1000
+Total Time Taken:             90.92 seconds
+Throughput:                   11.0 queries/second
+Median Latency (P50):         83.28 ms
+95th Percentile Latency (P95):168.16 ms
+99th Percentile Latency (P99):187.52 ms
+Database Errors (ERROR):      0
+Classified Query Attempts:    1000
+Transactions Committed:       1000
+Merkle Proof Valid:           True
+Tamper Detected:              False
+```
+
+*Figure: Corrected VaultDB mixed-workload benchmark output. The environment and historical comparison are in [BENCHMARK_REPORT.md](benchmarks/BENCHMARK_REPORT.md).*
+
+**Setup summary (local Windows development, five steps):**
+
+1. Clone the repository and open PowerShell in `Vault_DB`.
+2. Create and activate a virtual environment: `python -m venv .venv` then `.\.venv\Scripts\Activate.ps1`.
+3. Install dependencies: `python -m pip install -r requirements.txt`.
+4. Copy `.env.example` to `.env` and set PostgreSQL credentials and a private `SECRET_KEY`.
+5. Start PostgreSQL, immudb, initialize the databases, and launch the app with `python scripts/start_services.py`; open `http://127.0.0.1:8000`.
 
 ---
 
@@ -372,7 +525,7 @@ VaultDB includes 4 pre-seeded enterprise banking personas available for instant 
 
 | Resource / Action | Customer | Employee | Auditor | Admin |
 | :--- | :---: | :---: | :---: | :---: |
-| `accounts:SELECT` | Allowed (RLS Scoped + Masked) | Allowed (Masked) | Allowed (Masked) | Allowed (Full Access) |
+| `accounts:SELECT` | Allowed (RLS Scoped + Masked) | Allowed (Masked) | Allowed (Masked) | Allowed (SSN Masked) |
 | `accounts:INSERT/UPDATE/DELETE` | Denied | Denied | Denied | Allowed |
 | `transactions:SELECT` | Allowed (RLS Scoped) | Allowed | Allowed | Allowed |
 | `transactions:INSERT/UPDATE` | Denied | Allowed | Denied | Allowed |
@@ -387,7 +540,7 @@ VaultDB includes 4 pre-seeded enterprise banking personas available for instant 
 
 ## 9. Automated Verification & Test Suite
 
-VaultDB features an automated test suite containing **160 tests** in [`tests/`](tests/) covering adversarial vectors, cryptographic validation, and role enforcement:
+VaultDB includes unit and integration tests in [`tests/`](tests/) covering adversarial vectors, cryptographic validation, and role enforcement. Latest full-suite run: **162 passed**.
 
 ```bash
 pytest tests/ -v
@@ -397,7 +550,7 @@ pytest tests/ -v
 * **100+ Adversarial SQL Vectors** ([`tests/test_attack_vectors.py`](tests/test_attack_vectors.py)): Multi-statement injection, CTE writes, `COPY PROGRAM`, `SET ROLE`, out-of-band schema drops, and comment truncation.
 * **Engine Immutability Triggers**: Verification that direct `UPDATE`, `DELETE`, and `TRUNCATE` operations on `vault_audit.audit_logs` are rejected by PostgreSQL.
 * **Cryptographic Merkle Proofs** ([`tests/test_immudb.py`](tests/test_immudb.py)): SHA-256 state root consistency and tamper detection logic.
-* **Enterprise Security & Approvals** ([`tests/test_enterprise_security.py`](tests/test_enterprise_security.py)): Evaluation of bulk thresholds (`>= 1,000` rows), after-hours windows, repeated denial accumulation, temporary JIT elevation, PDF compliance export, credential secret suppression (`password_hash`, `api_key`), and non-admin SSN masking.
+* **Enterprise Security & Approvals** ([`tests/test_enterprise_security.py`](tests/test_enterprise_security.py)): Evaluation of bulk thresholds (`>= 1,000` rows), after-hours windows, repeated denial accumulation, temporary JIT elevation, PDF compliance export, credential secret suppression (`password_hash`, `api_key`), and SSN masking for every role.
 * **Tenant Isolation & Masking** ([`tests/test_rbac.py`](tests/test_rbac.py)): Customer row scoping and in-flight PII redaction.
 
 ---

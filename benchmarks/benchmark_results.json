@@ -41,6 +41,44 @@
       "attack_rejection_accuracy": "100%"
     }
   },
+  "latest_rerun": {
+    "timestamp": "2026-11-29",
+    "environment": {
+      "os": "Windows 10",
+      "python_version": "3.14.0",
+      "cpu": "Intel Core i5-13420H",
+      "postgresql_version": "16.4",
+      "immudb_version": "1.9.5",
+      "starting_transaction_rows": 24
+    },
+    "results": {
+      "total_queries": 1000,
+      "classified_queries": 1000,
+      "total_duration_seconds": 90.92,
+      "throughput_qps": 11.0,
+      "latency_percentiles_ms": {
+        "p50_median": 83.28,
+        "p95_tail": 168.16,
+        "p99_tail": 187.52
+      },
+      "workload_breakdown": {
+        "authorized_queries_success": 741,
+        "blocked_violations_denied": 259,
+        "database_errors": 0,
+        "sensitive_queries_flagged": 123
+      },
+      "immudb_state": {
+        "starting_tx_height": 49,
+        "final_tx_height": 1049,
+        "total_transactions_committed": 1000,
+        "final_root_hash": "6ce547db5346a5941eb709b57bb486d431ac61ce9b32c270bb3cada12aa5602f"
+      },
+      "verification": {
+        "latest_record_merkle_proof_valid": true,
+        "tamper_detected": false
+      }
+    }
+  },
   "architectural_comparison_pgaudit": {
     "evaluation_type": "Architectural and Qualitative Capability Analysis",
     "pgaudit_layer": "PostgreSQL Executor Hook (C-extension writing plaintext to syslog/stderr)",

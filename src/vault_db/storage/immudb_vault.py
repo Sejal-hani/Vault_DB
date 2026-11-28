@@ -112,6 +112,7 @@ class ImmudbVault:
         client_ip: str = "127.0.0.1",
         is_anomaly: bool = False,
         anomalies: Optional[List[str]] = None,
+        rows_affected: int = 0,
     ) -> Dict[str, Any]:
         """
         Cryptographically commits an audit record into immudb.
@@ -133,6 +134,7 @@ class ImmudbVault:
                 "query_text": query_text,
                 "execution_status": execution_status,
                 "execution_time_ms": round(execution_time_ms, 3),
+                "rows_affected": rows_affected,
                 "is_sensitive": is_sensitive,
                 "sensitive_fields": sensitive_fields or [],
                 "client_ip": client_ip,
@@ -167,6 +169,7 @@ class ImmudbVault:
                 "table": target_table,
                 "status": execution_status,
                 "query": query_text,
+                "rows_affected": rows_affected,
                 "is_sensitive": is_sensitive,
                 "immudb_tx_id": set_response.id,
                 "immudb_verified": True,
@@ -262,6 +265,7 @@ class ImmudbVault:
                             "table": data.get("target_table"),
                             "status": data.get("execution_status"),
                             "query": data.get("query_text"),
+                            "rows_affected": data.get("rows_affected", 0),
                             "is_sensitive": data.get("is_sensitive", False),
                             "immudb_tx_id": data.get("immudb_tx_id", lid),
                             "is_anomaly": data.get("is_anomaly", False),

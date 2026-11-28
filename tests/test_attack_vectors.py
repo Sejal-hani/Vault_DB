@@ -299,26 +299,26 @@ def test_client_connect_authentication():
 # ------------------------------------------------------------------------------
 
 def test_dynamic_data_masking():
-    """Validates dynamic masking of SSN and stripping of credentials for unauthorized roles."""
+    """Validates dynamic masking of SSN for every role and credential stripping."""
     columns = ["account_number", "name", "ssn", "balance"]
     rows = [
         ["ACCT1001", "Alice Smith", "123-45-6789", 45000.00],
         ["ACCT1002", "Bob Jones", "987-65-4321", 12500.00],
     ]
     
-    # Non-auditor/admin role (customer): SSN must be masked
+    # SSNs must be masked regardless of role.
     masked_rows, is_masked, masked_cols = mask_tabular_results(columns, rows, "customer")
     assert is_masked is True
     assert "ssn" in masked_cols
     assert masked_rows[0][2] == "***-**-6789"
     assert masked_rows[1][2] == "***-**-4321"
 
-    # Admin role: Privileged access to decrypted business data
-    unmasked_rows, is_masked_adm, _ = mask_tabular_results(columns, rows, "admin")
-    assert is_masked_adm is False
-    assert unmasked_rows[0][2] == "123-45-6789"
+    admin_rows, is_masked_admin, admin_masked_cols = mask_tabular_results(columns, rows, "admin")
+    assert is_masked_admin is True
+    assert "ssn" in admin_masked_cols
+    assert admin_rows[0][2] == "***-**-6789"
 
-    # Auditor role: Non-admin role receives dynamically masked PII
+    # Auditor role also receives dynamically masked PII.
     aud_rows, is_masked_aud, _ = mask_tabular_results(columns, rows, "auditor")
     assert is_masked_aud is True
     assert aud_rows[0][2] == "***-**-6789"

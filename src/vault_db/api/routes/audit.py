@@ -60,8 +60,8 @@ async def get_logs(
 
     filtered = []
     for entry in raw_logs:
-        # Exclude login/authentication events, SQL execution error logs, and fictitious test tables
-        if entry.get("action", "").startswith("AUTH:") or entry.get("status") == "ERROR" or entry.get("table") == "u":
+        # Exclude login/authentication events and fictitious test tables
+        if entry.get("action", "").startswith("AUTH:") or entry.get("table") == "u":
             continue
 
         # Standardize enterprise banking personas

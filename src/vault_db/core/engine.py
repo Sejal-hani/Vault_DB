@@ -332,7 +332,37 @@ class VaultEngine:
         try:
             results, columns, rows_affected = self.postgres.execute_query(exec_query, params)
         except Exception as e:
-            raise QueryExecutionError(str(e))
+            elapsed_ms = (time.perf_counter() - start_time) * 1000
+            error_record = self.immudb.append_audit_log(
+                app_user=app_user,
+                user_role=user_role,
+                action=analysis.action,
+                target_table=target_str,
+                query_text=logged_query,
+                execution_status="ERROR",
+                execution_time_ms=elapsed_ms,
+                is_sensitive=analysis.is_sensitive,
+                sensitive_fields=analysis.sensitive_fields_found,
+                client_ip=client_ip,
+                rows_affected=0,
+            )
+            try:
+                self.postgres.write_audit_log(
+                    app_user=app_user,
+                    user_role=user_role,
+                    action=analysis.action,
+                    target_table=target_str,
+                    query_text=logged_query,
+                    execution_status="ERROR",
+                    immudb_log_id=error_record.get("id"),
+                    immudb_tx_id=error_record.get("immudb_tx_id"),
+                    immudb_tx_hash=error_record.get("immudb_tx_hash"),
+                    is_sensitive=analysis.is_sensitive,
+                    rows_affected=0,
+                )
+            except Exception as pe_err:
+                logger.warning(f"Could not write redundant error log to PostgreSQL: {pe_err}")
+            raise QueryExecutionError(str(e), immudb_record=error_record) from e
 
         elapsed_ms = (time.perf_counter() - start_time) * 1000
 
@@ -372,6 +402,7 @@ class VaultEngine:
             client_ip=client_ip,
             is_anomaly=bool(anomalies),
             anomalies=[a["name"] for a in anomalies],
+            rows_affected=rows_affected,
         )
 
         if anomalies:
@@ -403,6 +434,7 @@ class VaultEngine:
                 immudb_tx_id=immudb_record.get("immudb_tx_id"),
                 immudb_tx_hash=immudb_record.get("immudb_tx_hash"),
                 is_sensitive=is_sensitive_effective,
+                rows_affected=rows_affected,
             )
         except Exception as pe_err:
             logger.warning(f"Could not write redundant success log to PostgreSQL: {pe_err}")

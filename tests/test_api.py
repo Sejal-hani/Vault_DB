@@ -53,6 +53,43 @@ def test_execute_query_denied():
     assert "Access Denied" in data["error"]
 
 
+def test_query_execution_error_is_audited():
+    response = client.post(
+        "/api/execute",
+        json={
+            "user": "admin@bank.com",
+            "query": "SELECT email, password FROM app_data.users;"
+        }
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ERROR"
+    assert data["immudb_log_id"] is not None
+    assert data["immudb_tx_id"] is not None
+
+    logs_response = client.get("/api/logs?limit=1")
+    assert logs_response.status_code == 200
+    latest_log = logs_response.json()[0]
+    assert latest_log["id"] == data["immudb_log_id"]
+    assert latest_log["status"] == "ERROR"
+    assert latest_log["rows_affected"] == 0
+
+
+def test_query_returns_one_hundred_thousand_rows():
+    response = client.post(
+        "/api/execute",
+        json={
+            "user": "admin@bank.com",
+            "query": "SELECT generate_series(1, 100000) AS row_num;"
+        }
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "SUCCESS"
+    assert data["rows_affected"] == 100000
+    assert len(data["results"]) == 100000
+
+
 def test_get_logs_endpoint():
     response = client.get("/api/logs?limit=5")
     assert response.status_code == 200

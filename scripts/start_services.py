@@ -23,6 +23,44 @@ def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
         return s.connect_ex((host, port)) == 0
 
 
+def ensure_postgres_running() -> subprocess.Popen | None:
+    if is_port_in_use(settings.POSTGRES_PORT, settings.POSTGRES_HOST):
+        print(f"[+] PostgreSQL service is already active on port {settings.POSTGRES_PORT}.")
+        return None
+
+    binary_path = BASE_DIR / "pgsql" / "pgsql" / "bin" / "postgres.exe"
+    if not binary_path.exists():
+        print(f"[-] Warning: {binary_path} not found! Please ensure PostgreSQL is running.")
+        return None
+
+    data_dir = BASE_DIR / "data" / "pgdata"
+    pid_file = data_dir / "postmaster.pid"
+    if pid_file.exists():
+        try:
+            pid_file.unlink()
+        except Exception:
+            pass
+
+    cmd = [str(binary_path), "-D", str(data_dir)]
+
+    print(f"[*] Launching local PostgreSQL server on port {settings.POSTGRES_PORT}...")
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    )
+
+    for _ in range(30):
+        if is_port_in_use(settings.POSTGRES_PORT, settings.POSTGRES_HOST):
+            print(f"[+] PostgreSQL server started successfully (PID: {proc.pid}).")
+            return proc
+        time.sleep(0.3)
+
+    print("[-] Warning: PostgreSQL did not start within expected timeout.")
+    return proc
+
+
 def ensure_immudb_running() -> subprocess.Popen | None:
     if is_port_in_use(settings.IMMUDB_PORT, settings.IMMUDB_HOST):
         print(f"[+] immudb service is already active on port {settings.IMMUDB_PORT}.")
@@ -69,7 +107,17 @@ def main():
     print(f" Version: {settings.VERSION}")
     print("=" * 70)
 
+    postgres_proc = ensure_postgres_running()
     immudb_proc = ensure_immudb_running()
+
+    # Automatically initialize schemas and demo data if needed
+    try:
+        from scripts.init_databases import init_postgres, init_immudb
+        print("[*] Verifying / Initializing databases...")
+        init_postgres()
+        init_immudb()
+    except Exception as e:
+        print(f"[-] Database auto-initialization error: {e}")
 
     print(f"[*] Starting FastAPI Web Server at http://localhost:{settings.APP_PORT} ...")
     print(f"[*] Dashboard UI: http://localhost:{settings.APP_PORT}/")
@@ -90,6 +138,10 @@ def main():
             print("[*] Terminating immudb background process...")
             immudb_proc.terminate()
             immudb_proc.wait(timeout=5)
+        if postgres_proc:
+            print("[*] Terminating PostgreSQL background process...")
+            postgres_proc.terminate()
+            postgres_proc.wait(timeout=5)
 
 
 if __name__ == "__main__":

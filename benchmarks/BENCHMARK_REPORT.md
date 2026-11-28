@@ -31,6 +31,24 @@ This benchmark evaluates the performance, throughput, latency, and cryptographic
 * **Tamper Detection Accuracy**: **100%** (zero false negatives on cryptographic Merkle tree consistency checks)
 * **Attack Rejection**: **100%** of unauthorized queries blocked with permanent audit logging.
 
+### Corrected Local Rerun (2026-11-29)
+
+The original benchmark above is retained as historical evidence. After correcting the sensitive-column query and adding audit records for SQL execution errors, the same 1,000-query workload was rerun:
+
+| Metric | Corrected result |
+| :--- | :--- |
+| Environment | Windows 10, Python 3.14.0, PostgreSQL 16.4, immudb 1.9.5, Intel Core i5-13420H |
+| Transaction rows at start | 24 |
+| Attempts / classified | 1,000 / 1,000 |
+| Successful / denied / SQL errors | 741 / 259 / 0 |
+| Ledger transactions committed | 1,000 |
+| Total duration / throughput | 90.92 seconds / 11.0 queries per second |
+| P50 / P95 / P99 | 83.28 / 168.16 / 187.52 ms |
+| Latest-record Merkle proof | Valid; tamper not detected |
+| Final Merkle root | `6ce547db5346a5941eb709b57bb486d431ac61ce9b32c270bb3cada12aa5602f` |
+
+This is a sequential local run, not a concurrent load test. Its P95 exceeds the 150 ms evaluation target. The measured median difference between a direct pooled PostgreSQL read and the full VaultDB path was 82.50 ms over 25 warmed reads; because the full path includes synchronous identity, policy, audit, and dual-storage work, this is an end-to-end estimate rather than isolated middleware CPU overhead.
+
 ---
 
 ## 2. Architectural Comparison: VaultDB vs. pgAudit

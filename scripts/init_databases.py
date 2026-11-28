@@ -122,6 +122,19 @@ def init_postgres():
         schema_sql = f.read()
 
     try:
+        # Ensure database and user exist
+        admin_base_conninfo = f"host={settings.POSTGRES_HOST} port={settings.POSTGRES_PORT} dbname=postgres user={settings.POSTGRES_ADMIN_USER} password={settings.POSTGRES_ADMIN_PASSWORD}"
+        with psycopg.connect(admin_base_conninfo, autocommit=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(f"SELECT 1 FROM pg_database WHERE datname = '{settings.POSTGRES_DB}';")
+                if not cur.fetchone():
+                    cur.execute(f"CREATE DATABASE {settings.POSTGRES_DB};")
+                cur.execute(f"SELECT 1 FROM pg_roles WHERE rolname = '{settings.POSTGRES_USER}';")
+                if not cur.fetchone():
+                    cur.execute(f"CREATE USER {settings.POSTGRES_USER} WITH PASSWORD '{settings.POSTGRES_PASSWORD}' SUPERUSER;")
+                else:
+                    cur.execute(f"ALTER USER {settings.POSTGRES_USER} WITH PASSWORD '{settings.POSTGRES_PASSWORD}' SUPERUSER;")
+
         with psycopg.connect(settings.postgres_admin_conninfo, autocommit=True) as conn:
             with conn.cursor() as cur:
                 # 1. Apply schema and triggers

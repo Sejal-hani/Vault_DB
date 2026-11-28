@@ -69,6 +69,7 @@ class AuditLogEntry(BaseModel):
     status: Optional[str] = None
     query: Optional[str] = None
     is_sensitive: bool = False
+    rows_affected: int = 0
     immudb_tx_id: Optional[int] = None
     is_anomaly: bool = False
     anomalies: Optional[List[str]] = None

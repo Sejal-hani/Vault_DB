@@ -170,6 +170,7 @@ class PostgresStorage:
         immudb_tx_id: Optional[int] = None,
         immudb_tx_hash: Optional[str] = None,
         is_sensitive: bool = False,
+        rows_affected: int = 0,
     ) -> Optional[int]:
         """Writes audit entry to PostgreSQL vault_audit.audit_logs for relational redundancy."""
         if not self._pool:
@@ -178,20 +179,20 @@ class PostgresStorage:
         if immudb_log_id:
             sql = """
                 INSERT INTO vault_audit.audit_logs 
-                (log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (log_id) DO NOTHING
                 RETURNING log_id;
             """
-            params = (immudb_log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
+            params = (immudb_log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
         else:
             sql = """
                 INSERT INTO vault_audit.audit_logs 
-                (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING log_id;
             """
-            params = (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
+            params = (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
 
         try:
             with self._pool.connection() as conn:
@@ -209,7 +210,7 @@ class PostgresStorage:
             return []
 
         sql = """
-            SELECT log_id, logged_at, app_user, user_role, action, target_table, execution_status, query_text, is_sensitive, immudb_tx_id, immudb_tx_hash
+            SELECT log_id, logged_at, app_user, user_role, action, target_table, execution_status, query_text, is_sensitive, immudb_tx_id, immudb_tx_hash, rows_affected
             FROM vault_audit.audit_logs
             ORDER BY log_id DESC
             LIMIT %s;
@@ -233,6 +234,7 @@ class PostgresStorage:
                             "is_sensitive": bool(r[8]) if len(r) > 8 and r[8] is not None else False,
                             "immudb_tx_id": r[9] if len(r) > 9 else None,
                             "immudb_tx_hash": r[10] if len(r) > 10 else None,
+                            "rows_affected": r[11] if len(r) > 11 else 0,
                         })
                     return logs
         except Exception as e:

@@ -73,7 +73,22 @@ async def approve_access_request(
     acting_email = authenticated_user.email if authenticated_user else reviewer_email
     reviewer_role = authenticated_user.role if authenticated_user else eng.get_user_role(acting_email)
 
-    if reviewer_role.lower() != "admin":
+    # Check request details to enforce RBAC and disallow self-approval
+    req_rows, _, _ = eng.postgres.execute_query(
+        "SELECT user_email, requested_role FROM app_data.access_requests WHERE id = %s;",
+        (request_id,)
+    )
+    if not req_rows:
+        raise HTTPException(status_code=404, detail=f"Access request #{request_id} does not exist.")
+
+    req_user_email = (req_rows[0][0] or "").lower()
+    req_role = (req_rows[0][1] or "").lower()
+
+    if acting_email.lower() == req_user_email:
+        raise HTTPException(status_code=403, detail="Self-approval is forbidden. Another reviewer must approve.")
+
+    allowed_roles = {"admin", "auditor", req_role}
+    if reviewer_role.lower() not in allowed_roles:
         raise HTTPException(
             status_code=403,
             detail=f"Access Denied: Role '{reviewer_role}' is not authorized to approve privilege elevations. Manager/Admin role required."
@@ -107,7 +122,21 @@ async def reject_access_request(
     acting_email = authenticated_user.email if authenticated_user else reviewer_email
     reviewer_role = authenticated_user.role if authenticated_user else eng.get_user_role(acting_email)
 
-    if reviewer_role.lower() != "admin":
+    req_rows, _, _ = eng.postgres.execute_query(
+        "SELECT user_email, requested_role FROM app_data.access_requests WHERE id = %s;",
+        (request_id,)
+    )
+    if not req_rows:
+        raise HTTPException(status_code=404, detail=f"Access request #{request_id} does not exist.")
+
+    req_user_email = (req_rows[0][0] or "").lower()
+    req_role = (req_rows[0][1] or "").lower()
+
+    if acting_email.lower() == req_user_email:
+        raise HTTPException(status_code=403, detail="Self-rejection is not permitted via reviewer workflow.")
+
+    allowed_roles = {"admin", "auditor", req_role}
+    if reviewer_role.lower() not in allowed_roles:
         raise HTTPException(
             status_code=403,
             detail=f"Access Denied: Role '{reviewer_role}' is not authorized to reject access requests."
@@ -140,7 +169,8 @@ async def revoke_access_request(
     acting_email = authenticated_user.email if authenticated_user else reviewer_email
     reviewer_role = authenticated_user.role if authenticated_user else eng.get_user_role(acting_email)
 
-    if reviewer_role.lower() != "admin":
+    allowed_roles = {"admin", "auditor"}
+    if reviewer_role.lower() not in allowed_roles:
         raise HTTPException(
             status_code=403,
             detail=f"Access Denied: Role '{reviewer_role}' is not authorized to revoke access requests."

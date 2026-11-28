@@ -149,11 +149,13 @@ class ApprovalManager:
         """
         self.postgres.execute_query(sql_update, (reviewer_email, now, expires_at, request_id))
 
+        reviewer_role = self.postgres.get_user_role(reviewer_email) or "admin"
+
         # Sealed approval in immudb audit ledger
         try:
             self.immudb.append_audit_log(
                 app_user=reviewer_email,
-                user_role="admin",
+                user_role=reviewer_role,
                 action="ACCESS_REQUEST:APPROVED",
                 target_table="access_requests",
                 query_text=f"ACCESS APPROVED: Request #{request_id} for {user_email} elevated to role '{role}' until {expires_at.isoformat()}",
@@ -198,10 +200,11 @@ class ApprovalManager:
         """
         self.postgres.execute_query(sql_update, (reviewer_email, now, request_id))
 
+        reviewer_role = self.postgres.get_user_role(reviewer_email) or "admin"
         try:
             self.immudb.append_audit_log(
                 app_user=reviewer_email,
-                user_role="admin",
+                user_role=reviewer_role,
                 action="ACCESS_REQUEST:REJECTED",
                 target_table="access_requests",
                 query_text=f"ACCESS REJECTED: Request #{request_id} for {user_email} rejected by {reviewer_email}",
@@ -240,10 +243,11 @@ class ApprovalManager:
         user_email = rows[0][0] if rows else "unknown"
         role = rows[0][1] if rows else "unknown"
 
+        reviewer_role = self.postgres.get_user_role(reviewer_email) or "admin"
         try:
             self.immudb.append_audit_log(
                 app_user=reviewer_email,
-                user_role="admin",
+                user_role=reviewer_role,
                 action="ACCESS_REQUEST:REVOKED",
                 target_table="access_requests",
                 query_text=f"ACCESS REVOKED: Active elevation #{request_id} for {user_email} revoked by {reviewer_email}",

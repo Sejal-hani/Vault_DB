@@ -330,7 +330,7 @@ ROLE_USERS = {
 def test_no_secrets_in_results(role, table):
     """
     Validates that password_hash and api_key are NEVER leaked in query results
-    or column lists for ANY role, and that non-admin queries never reveal raw SSNs.
+    or column lists for ANY role, and that no role ever receives raw SSNs.
     """
     user_email = ROLE_USERS[role]
     try:
@@ -348,14 +348,13 @@ def test_no_secrets_in_results(role, table):
     assert "password_hash" not in text
     assert "api_key" not in text
 
-    # 2. Non-admin roles (customer, employee, auditor) must NEVER see raw unmasked SSNs
-    if role != "admin":
-        assert not re.search(r"\b\d{3}-\d{2}-\d{4}\b", text)
-        if "ssn" in [c.lower() for c in columns]:
-            ssn_idx = [i for i, c in enumerate(columns) if c.lower() == "ssn"][0]
-            for row in results:
-                if row[ssn_idx]:
-                    assert str(row[ssn_idx]).startswith("***-**-")
+    # 2. Every role must see masked SSNs, never raw values.
+    assert not re.search(r"\b\d{3}-\d{2}-\d{4}\b", text)
+    if "ssn" in [c.lower() for c in columns]:
+        ssn_idx = [i for i, c in enumerate(columns) if c.lower() == "ssn"][0]
+        for row in results:
+            if row[ssn_idx]:
+                assert str(row[ssn_idx]).startswith("***-**-")
 
 
 def test_schema_explorer_secrets_and_status_hidden():

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/style.css?v=2.3.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=2.6.1">
 </head>
 
 <body>
@@ -27,21 +27,30 @@
         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
         </svg>
-        <span>SQL console</span>
+        <div style="display:flex; flex-direction:column; gap:1px;">
+          <span>SQL Console</span>
+          <span style="font-size:9.5px; color:var(--text-dim); font-weight:400;">Run &amp; audit queries</span>
+        </div>
       </div>
 
       <div class="nav-item" id="nav-item-ledger" onclick="showView('view-ledger', this)">
         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
         </svg>
-        <span>Audit ledger</span>
+        <div style="display:flex; flex-direction:column; gap:1px;">
+          <span>Audit Ledger</span>
+          <span style="font-size:9.5px; color:var(--text-dim); font-weight:400;">Tamper-proof log</span>
+        </div>
       </div>
 
       <div class="nav-item" id="nav-item-explorer" onclick="showView('view-explorer', this)">
         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/>
         </svg>
-        <span>Schema</span>
+        <div style="display:flex; flex-direction:column; gap:1px;">
+          <span>Schema</span>
+          <span style="font-size:9.5px; color:var(--text-dim); font-weight:400;">Tables &amp; columns</span>
+        </div>
       </div>
 
       <!-- Security Center Tab (Hidden for retail Customers) -->
@@ -49,16 +58,42 @@
         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
         </svg>
-        <span>Security Center</span>
+        <div style="display:flex; flex-direction:column; gap:1px; flex:1;">
+          <span>Security Center</span>
+          <span style="font-size:9.5px; color:var(--text-dim); font-weight:400;">Access requests</span>
+        </div>
+        <span id="security-nav-badge" class="nav-counter" style="display:none; background:#f59e0b; color:#09090b; font-weight:700; border:none; padding:1px 6px; border-radius:10px;">0</span>
       </div>
 
       <div class="nav-item" id="nav-item-reports" onclick="showView('view-reports', this)">
         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
         </svg>
-        <span>Compliance Reports</span>
+        <div style="display:flex; flex-direction:column; gap:1px;">
+          <span>Reports</span>
+          <span style="font-size:9.5px; color:var(--text-dim); font-weight:400;">Compliance exports</span>
+        </div>
       </div>
     </nav>
+
+    <!-- Leftmost Incoming Requests & Notifications Panel (Positioned right below nav items) -->
+    <div id="sidebar-notifs-panel" style="margin: 12px 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #141417; flex-shrink: 0;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <span id="notif-pulse-dot" style="position: relative; display: flex; height: 8px; width: 8px;">
+            <span style="animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite; position: absolute; display: inline-flex; height: 100%; width: 100%; border-radius: 50%; background-color: #f59e0b; opacity: 0.75;"></span>
+            <span style="position: relative; display: inline-flex; border-radius: 50%; height: 8px; width: 8px; background-color: #f59e0b;"></span>
+          </span>
+          <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text);">
+            Notifications
+          </span>
+        </div>
+        <span id="sidebar-notif-count" style="background: rgba(245, 158, 11, 0.2); color: #f59e0b; padding: 1px 7px; border-radius: 10px; font-size: 10px; font-family: var(--font-mono); font-weight: 700;">0</span>
+      </div>
+      <div id="sidebar-notifs-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto;">
+        <div style="font-size: 10.5px; color: var(--text-dim); text-align: center; padding: 6px 4px;">Loading requests...</div>
+      </div>
+    </div>
   </aside>
 
   <!-- Main Workspace -->
@@ -154,6 +189,26 @@
 
       <!-- VIEW 1: SQL Console -->
       <section id="view-console" class="view-pane active">
+        <!-- Welcome / Project Overview Banner -->
+        <div class="console-intro">
+          <div class="console-intro-icon" aria-hidden="true">🏦</div>
+          <div class="console-intro-content">
+            <h2>Welcome to VaultDB</h2>
+            <p>
+              VaultDB checks database access before a query runs. PostgreSQL stores the banking data; immudb keeps a tamper-evident record of queries and security events. SSNs are always masked.
+            </p>
+            <div class="intro-steps" aria-label="Getting started">
+              <div><strong>1. Choose a role</strong><span>Switch persona to see its permissions.</span></div>
+              <div><strong>2. Choose a scenario</strong><span>Load an example query, or write your own.</span></div>
+              <div><strong>3. Run and review</strong><span>Results appear below; alerts show here and in Security Center.</span></div>
+            </div>
+          </div>
+          <div class="console-intro-tags" aria-label="Security features">
+            <span>PostgreSQL + immudb</span>
+            <span>Role-based access</span>
+            <span>SSNs masked for everyone</span>
+          </div>
+        </div>
         <div class="panel-card">
           <div class="panel-header">
             <span class="panel-title">Query execution</span>
@@ -206,7 +261,7 @@
                     <option value="auditor-write-blocked">Auditor: Attempt transaction modification (Blocked)</option>
                   </optgroup>
                   <optgroup label="Administrator Scenarios">
-                    <option value="admin-overview">Admin: High-value account audit (Unmasked)</option>
+                    <option value="admin-overview">Admin: High-value account audit (SSN masked)</option>
                     <option value="admin-users-manage">Admin: Inspect user access directory</option>
                   </optgroup>
                   <optgroup label="Security & Threat Scenarios">
@@ -429,17 +484,27 @@
                       <select id="req-user-email" class="clean-select" style="width: 100%; padding: 6px;" onchange="validateReqRoles()">
                         <option value="john@bank.com" selected>john@bank.com (Johnathan Reed - Employee)</option>
                         <option value="compliance.lead@bank.com">compliance.lead@bank.com (Helen Vance - Auditor)</option>
+                        <option value="alice@bank.com">alice@bank.com (Alice Smith - Customer)</option>
                       </select>
                     </div>
-                    <div style="width: 130px;">
+                    <div style="width: 120px;">
                       <label style="font-size: 10.5px; color: var(--text-dim);">Requested Role</label>
                       <select id="req-role-select" class="clean-select" style="width: 100%; padding: 6px;" onchange="validateReqRoles()">
-                        <option value="admin" selected>admin</option>
-                        <option value="auditor">auditor</option>
+                        <option value="auditor" selected>auditor</option>
+                        <option value="admin">admin</option>
                         <option value="employee">employee</option>
                       </select>
                     </div>
-                    <div style="width: 90px;">
+                    <div style="width: 115px;">
+                      <label style="font-size: 10.5px; color: var(--text-dim);">Target Resource</label>
+                      <select id="req-table-select" class="clean-select" style="width: 100%; padding: 6px;">
+                        <option value="transactions" selected>transactions</option>
+                        <option value="accounts">accounts</option>
+                        <option value="users">users</option>
+                        <option value="*">* (All Tables)</option>
+                      </select>
+                    </div>
+                    <div style="width: 85px;">
                       <label style="font-size: 10.5px; color: var(--text-dim);">Duration</label>
                       <select id="req-duration-select" class="clean-select" style="width: 100%; padding: 6px;">
                         <option value="24" selected>24 hours</option>
@@ -450,7 +515,7 @@
                   </div>
                   <div>
                     <label style="font-size: 10.5px; color: var(--text-dim);">Business Justification / Reason</label>
-                    <input type="text" id="req-reason-input" class="search-input" value="Need temporary write access to reconcile ledger transactions" style="width: 100%;">
+                    <input type="text" id="req-reason-input" class="search-input" value="Need temporary access to transactions for audit verification" style="width: 100%;">
                   </div>
                   <div id="req-error-msg" style="display: none; font-size: 11px; color: #f59e0b; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 4px; padding: 6px 10px;"></div>
                   <div style="display: flex; justify-content: flex-end; margin-top: 4px;">
@@ -616,9 +681,9 @@
   </div>
 
   <!-- Toast Notification Container -->
-  <div id="toast-container" class="toast-container"></div>
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Smooth External Modular JavaScript -->
-  <script src="/static/js/app.js?v=2.3.0"></script>
+  <script src="/static/js/app.js?v=2.6.1"></script>
 </body>
 </html>
