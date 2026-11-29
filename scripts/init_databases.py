@@ -110,6 +110,7 @@ def init_postgres():
             with conn.cursor() as cur:
                 # 1. Apply schema and triggers
                 cur.execute(schema_sql)
+                cur.execute("ALTER TABLE vault_audit.audit_logs DROP COLUMN IF EXISTS rows_affected;")
 
                 # 2. Seed Users with PBKDF2 hashes and API keys
                 for u in DEMO_USERS:

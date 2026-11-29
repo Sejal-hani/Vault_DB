@@ -757,6 +757,7 @@ async def inspect_table_data(
         extra_hidden.add("status")
     if clean_name == "audit_logs":
         extra_hidden.add("error_message")
+        extra_hidden.add("rows_affected")
     columns, rows = strip_hidden_columns(columns, rows, extra_hidden=extra_hidden if extra_hidden else None)
 
     ssn_indices = [i for i, col in enumerate(columns) if "ssn" in col.lower()]
