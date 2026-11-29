@@ -516,6 +516,7 @@ class VaultEngine:
                 immudb_tx_id=immudb_record.get("immudb_tx_id"),
                 immudb_tx_hash=immudb_record.get("immudb_tx_hash"),
                 is_sensitive=is_sensitive_effective,
+                rows_affected=rows_affected,
             )
         except Exception as pe_err:
             logger.warning(f"Could not write redundant success log to PostgreSQL: {pe_err}")

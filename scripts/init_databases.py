@@ -126,22 +126,42 @@ def init_postgres():
                     """, (u["email"], u["full_name"], u["role"], u["department"], h, u["api_key"]))
 
                 # 3. Seed Accounts (With foreign key user_id and AES-256-GCM encrypted SSN at rest)
-                cur.execute("SELECT id, email FROM app_data.users WHERE email IN ('alice@bank.com', 'john.customer@bank.com', 'sarah.customer@bank.com');")
-                user_rows = {row[1]: row[0] for row in cur.fetchall()}
-                alice_user_id = user_rows.get("alice@bank.com")
-                john_user_id = user_rows.get("john.customer@bank.com")
-                sarah_user_id = user_rows.get("sarah.customer@bank.com")
+                name_to_email = {
+                    "Alice Smith": "alice@bank.com",
+                    "Robert Ross": "bob.ross@gmail.com",
+                    "TechCorp Global Escrow": "carlos.m@techcorp.io",
+                    "Nexus Foundation Reserve": "elena.rostova@nexus.org",
+                    "Apex Capital Liquidity": "frank.miller@apex.co",
+                    "Franklin & Partners LLC": "diana.prince@wayne.com",
+                    "Grace Hopper Endowment": "grace.hopper@mit.edu",
+                    "David Kim Client Trust": "david.invest@bank.com",
+                    "Priya Patel Brokerage": "priya.patel@bank.com",
+                    "John Doe": "john.customer@bank.com",
+                    "Sarah Connor": "sarah.customer@bank.com",
+                }
+
+                # Ensure customer user identities exist for all accounts
+                for acc in ACCOUNTS:
+                    aid, acc_num, name, acc_type, raw_ssn, balance = acc
+                    target_email = name_to_email.get(name)
+                    if not target_email:
+                        import re
+                        slug = re.sub(r'[^a-z0-9]+', '.', name.lower()).strip('.')
+                        target_email = f"{slug}@client.bank.com"
+                        name_to_email[name] = target_email
+                    cur.execute("""
+                        INSERT INTO app_data.users (email, full_name, role, department, status, password_hash, api_key)
+                        VALUES (%s, %s, 'customer', 'Retail Banking', 'active', %s, %s)
+                        ON CONFLICT (email) DO NOTHING;
+                    """, (target_email, name, hash_password("CustomerPass123!"), f"vlt_key_{acc_num.lower()}"))
+
+                cur.execute("SELECT lower(email), id FROM app_data.users;")
+                email_to_uid = {row[0]: row[1] for row in cur.fetchall()}
 
                 for acc in ACCOUNTS:
                     aid, acc_num, name, acc_type, raw_ssn, balance = acc
-                    if name == "Alice Smith":
-                        uid = alice_user_id
-                    elif name == "John Doe":
-                        uid = john_user_id
-                    elif name == "Sarah Connor":
-                        uid = sarah_user_id
-                    else:
-                        uid = None
+                    target_email = name_to_email.get(name, "alice@bank.com").lower()
+                    uid = email_to_uid.get(target_email) or email_to_uid.get("alice@bank.com")
                     enc_ssn = encrypt_field(raw_ssn)
                     cur.execute("""
                         INSERT INTO app_data.accounts (id, user_id, account_number, name, account_type, ssn, balance)

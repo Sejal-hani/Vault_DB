@@ -179,6 +179,7 @@ class PostgresStorage:
         immudb_tx_id: Optional[int] = None,
         immudb_tx_hash: Optional[str] = None,
         is_sensitive: bool = False,
+        rows_affected: int = 0,
     ) -> Optional[int]:
         """Writes audit entry to PostgreSQL vault_audit.audit_logs for relational redundancy."""
         if not self._pool:
@@ -187,20 +188,20 @@ class PostgresStorage:
         if immudb_log_id:
             sql = """
                 INSERT INTO vault_audit.audit_logs 
-                (log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (log_id) DO NOTHING
                 RETURNING log_id;
             """
-            params = (immudb_log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
+            params = (immudb_log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
         else:
             sql = """
                 INSERT INTO vault_audit.audit_logs 
-                (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING log_id;
             """
-            params = (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
+            params = (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
 
         try:
             with self._pool.connection() as conn:
