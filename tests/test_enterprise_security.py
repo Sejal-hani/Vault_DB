@@ -19,12 +19,12 @@ engine = VaultEngine()
 def reset_test_state():
     """Ensures each test runs with pristine role cache and no active elevations for test users."""
     engine.postgres.execute_query(
-        "UPDATE app_data.access_requests SET status = 'REVOKED' WHERE status = 'APPROVED' AND user_email IN ('bob.reader@bank.com', 'john@bank.com', 'sarah.writer@bank.com');"
+        "UPDATE app_data.access_requests SET status = 'REVOKED' WHERE status = 'APPROVED' AND user_email IN ('bob.reader@bank.com', 'john@bank.com', 'sarah.writer@bank.com', 'compliance.lead@bank.com');"
     )
     engine.postgres.clear_role_cache()
     yield
     engine.postgres.execute_query(
-        "UPDATE app_data.access_requests SET status = 'REVOKED' WHERE status = 'APPROVED' AND user_email IN ('bob.reader@bank.com', 'john@bank.com', 'sarah.writer@bank.com');"
+        "UPDATE app_data.access_requests SET status = 'REVOKED' WHERE status = 'APPROVED' AND user_email IN ('bob.reader@bank.com', 'john@bank.com', 'sarah.writer@bank.com', 'compliance.lead@bank.com');"
     )
     engine.postgres.clear_role_cache()
 
@@ -304,6 +304,7 @@ def test_non_admin_cannot_approve_requests_backend_enforcement():
 
     # Cleanup
     client.post(f"/api/approvals/{req_id}/revoke", headers=admin_headers)
+    client.cookies.clear()
 
 
 def test_compliance_pdf_report_with_role_and_date_filters():
@@ -365,6 +366,7 @@ def test_schema_explorer_secrets_and_status_hidden():
     - Hides the 'status' column on the 'users' table
     - Masks SSNs when no authenticated admin identity is supplied
     """
+    client.cookies.clear()
     # 1. Check users table
     resp_users = client.get("/api/tables/users")
     assert resp_users.status_code == 200

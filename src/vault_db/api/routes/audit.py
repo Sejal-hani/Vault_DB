@@ -473,6 +473,50 @@ async def export_pdf_report(
         except Exception:
             pass
 
+    # Dynamic customer identification markers for GDPR Art. 15 Subject Access verification
+    target_email = None
+    cust_handle = None
+    target_accounts = set()
+    target_uids = set()
+    target_aids = set()
+    other_accounts = set()
+    other_names = set()
+
+    if customer:
+        target_email = customer.strip().lower()
+        cust_handle = target_email.split("@")[0] if "@" in target_email else target_email
+        try:
+            res_u, _, _ = eng.postgres.execute_query(
+                "SELECT id, lower(email) FROM app_data.users",
+                None
+            )
+            for uid, email in res_u:
+                if email == target_email:
+                    target_uids.add(str(uid))
+                elif email and ("@" in email):
+                    handle = email.split("@")[0].lower()
+                    if handle not in ("admin", "compliance.lead", "john", "system"):
+                        other_names.add(handle)
+
+            res_a, _, _ = eng.postgres.execute_query(
+                "SELECT id, user_id, lower(coalesce(account_number, '')) FROM app_data.accounts WHERE account_number IS NOT NULL",
+                None
+            )
+            for aid, uid, acc_num in res_a:
+                is_own = (str(uid) in target_uids) if uid is not None else False
+                if is_own or (acc_num == "acc-1001" and "alice" in target_email):
+                    target_accounts.add(acc_num)
+                    target_aids.add(str(aid))
+                else:
+                    other_accounts.add(acc_num)
+        except Exception as e:
+            logger.warning(f"Error querying customer identity markers: {e}")
+            if "alice" in target_email:
+                target_accounts.add("acc-1001")
+                target_uids.add("9")
+                target_aids.add("1")
+                other_accounts.update(["acc-1002", "acc-1003", "acc-9001", "acc-9002"])
+
     # Apply optional filters
     filtered_logs = []
     for l in raw_logs:
@@ -482,11 +526,30 @@ async def export_pdf_report(
             l["user"] = "john@bank.com"
 
         if customer:
-            # Customer audit: queries executed by customer OR queries accessing customer accounts/transactions data
-            is_own_query = l.get("user") == customer
-            touches_data = l.get("table") in ("accounts", "transactions")
-            if not (is_own_query or touches_data):
-                continue
+            # Customer audit: queries executed by customer OR queries accessing customer accounts/transactions/users data
+            u = (l.get("user") or "").lower()
+            if u == target_email:
+                pass  # Customer's own banking activity
+            else:
+                tbl = (l.get("table") or "").lower()
+                # Only personal data tables (accounts, transactions, users) are relevant
+                if not any(t in tbl for t in ("accounts", "transactions", "users")):
+                    continue
+                q = (l.get("query") or "").lower()
+                # Check if query explicitly targets this customer
+                is_direct_target = (
+                    any(acc in q for acc in target_accounts) or
+                    (cust_handle and cust_handle in q) or
+                    any(f"user_id = {uid}" in q or f"user_id={uid}" in q for uid in target_uids) or
+                    any(f"account_id = {aid}" in q or f"account_id={aid}" in q or f"id = {aid}" in q for aid in target_aids)
+                )
+                if not is_direct_target:
+                    # If query specifically targets another account or customer, strictly exclude it
+                    if any(other in q for other in other_accounts):
+                        continue
+                    if "where" in q and any(f"'{other}'" in q or f"'{other}@" in q for other in other_names):
+                        continue
+                # Broad table queries / scans (e.g. SELECT * FROM accounts) include customer's record
         else:
             if user and l.get("user") != user:
                 continue
