@@ -70,6 +70,7 @@ async def demo_login(persona: str, response: Response, request: Request):
     credentials_map = {
         "admin": ("admin@bank.com", "AdminPass123!"),
         "auditor": ("compliance.lead@bank.com", "AuditorPass123!"),
+        "compliance": ("compliance.lead@bank.com", "AuditorPass123!"),
         "employee": ("john@bank.com", "EmployeePass123!"),
         "customer": ("alice@bank.com", "CustomerPass123!"),
         "customer_bob": ("bob@bank.com", "CustomerPass123!"),
