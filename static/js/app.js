@@ -338,6 +338,9 @@
       if (!isCustomer) {
         loadApprovals();
         loadAlerts();
+      } else {
+        const notifPanel = document.getElementById('sidebar-notifs-panel');
+        if (notifPanel) notifPanel.style.display = 'none';
       }
     }
 
@@ -1191,10 +1194,8 @@
     let cachedTableList = null;
 
     async function loadTableMetadata(forceRefresh = false) {
-      // Fire table data fetch immediately in parallel so the active table renders without waiting
-      exploreTableData(currentTable, currentPage, currentPageSize);
-
       if (cachedTableList && !forceRefresh) {
+        exploreTableData(currentTable, currentPage, currentPageSize);
         return;
       }
 
@@ -1218,37 +1219,54 @@
       } catch(e) {
         console.error("Failed loading table metadata:", e);
       }
+      exploreTableData(currentTable, currentPage, currentPageSize);
     }
 
     async function exploreTableData(tableName, page, limit) {
+      if (tableName !== currentTable) {
+        return;
+      }
       const schemaPrefix = tableName === 'audit_logs' ? 'vault_audit.' : 'app_data.';
-      document.getElementById('explorer-table-name').innerText = `${schemaPrefix}${tableName}`;
+      const nameEl = document.getElementById('explorer-table-name');
+      if (nameEl) nameEl.innerText = `${schemaPrefix}${tableName}`;
       const thead = document.getElementById('explorer-thead');
       const tbody = document.getElementById('explorer-tbody');
-      thead.innerHTML = '<tr><th>Loading schema...</th></tr>';
-      tbody.innerHTML = '';
+      if (thead) thead.innerHTML = '<tr><th>Loading schema...</th></tr>';
+      if (tbody) tbody.innerHTML = '';
 
       try {
         const resp = await fetch(`${API}/api/tables/${tableName}?limit=${limit}&page=${page}`, { headers: getAuthHeaders() });
+        if (tableName !== currentTable) {
+          // Stale response from a previous table request; discard
+          return;
+        }
         if (!resp.ok) {
           const err = await resp.json().catch(() => ({}));
-          thead.innerHTML = `<tr><th style="color:var(--red);">Access Denied: ${escapeHtml(err.detail || 'Failed to inspect table')}</th></tr>`;
+          if (thead) thead.innerHTML = `<tr><th style="color:var(--red);">Access Denied: ${escapeHtml(err.detail || 'Failed to inspect table')}</th></tr>`;
           return;
         }
         const data = await resp.json();
+        if (tableName !== currentTable) {
+          return;
+        }
 
         currentTotalCount = data.total_count || 0;
         currentTotalPages = data.total_pages || 1;
         currentPage = data.page || page;
 
-        document.getElementById('explorer-row-count').innerText = `${currentTotalCount.toLocaleString()} rows`;
+        const countEl = document.getElementById('explorer-row-count');
+        if (countEl) countEl.innerText = `${currentTotalCount.toLocaleString()} rows`;
 
         const startRow = Math.min((currentPage - 1) * limit + 1, currentTotalCount);
         const endRow = Math.min(startRow + data.total_rows_returned - 1, currentTotalCount);
-        document.getElementById('pagination-info-text').innerText = 
-          currentTotalCount > 0 
-            ? `Showing rows ${startRow.toLocaleString()} - ${endRow.toLocaleString()} of ${currentTotalCount.toLocaleString()} in app_data.${tableName}`
-            : `0 records in app_data.${tableName}`;
+        const fullTableName = tableName === 'audit_logs' ? `vault_audit.${tableName}` : `app_data.${tableName}`;
+        const pagInfoEl = document.getElementById('pagination-info-text');
+        if (pagInfoEl) {
+          pagInfoEl.innerText = 
+            currentTotalCount > 0 
+              ? `Showing rows ${startRow.toLocaleString()} - ${endRow.toLocaleString()} of ${currentTotalCount.toLocaleString()} in ${fullTableName}`
+              : `0 records in ${fullTableName}`;
+        }
 
         document.getElementById('current-page-input').value = currentPage;
         document.getElementById('total-pages-span').innerText = currentTotalPages;
@@ -1258,15 +1276,18 @@
         document.getElementById('btn-page-next').disabled = currentPage >= currentTotalPages;
         document.getElementById('btn-page-last').disabled = currentPage >= currentTotalPages;
 
-        thead.innerHTML = `<tr>${data.columns.map(c => `<th>${escapeHtml(c)}</th>`).join('')}</tr>`;
-        tbody.innerHTML = data.rows.map(r => `
-          <tr>${r.map(c => `<td class="mono">${escapeHtml(formatTableCell(c))}</td>`).join('')}</tr>
-        `).join('');
+        if (thead) thead.innerHTML = `<tr>${data.columns.map(c => `<th>${escapeHtml(c)}</th>`).join('')}</tr>`;
+        if (tbody) {
+          tbody.innerHTML = data.rows.map(r => `
+            <tr>${r.map(c => `<td class="mono">${escapeHtml(formatTableCell(c))}</td>`).join('')}</tr>
+          `).join('');
+        }
 
         filterExplorerRows();
       } catch (err) {
-        thead.innerHTML = '<tr><th>Error</th></tr>';
-        tbody.innerHTML = `<tr><td style="color:var(--red); padding:14px;">Error: ${escapeHtml(err.message)}</td></tr>`;
+        if (tableName !== currentTable) return;
+        if (thead) thead.innerHTML = '<tr><th>Error</th></tr>';
+        if (tbody) tbody.innerHTML = `<tr><td style="color:var(--red); padding:14px;">Error: ${escapeHtml(err.message)}</td></tr>`;
       }
     }
 
@@ -1413,13 +1434,73 @@
       loadTableMetadata();
     });
     setInterval(loadStats, 10000);
+    setInterval(loadApprovals, 5000);
   
+    function renderSidebarNotifications(data) {
+      const panel = document.getElementById('sidebar-notifs-panel');
+      const countEl = document.getElementById('sidebar-notif-count');
+      const listEl = document.getElementById('sidebar-notifs-list');
+      if (!panel || !countEl || !listEl) return;
+
+      const isAdmin = currentAuth && currentAuth.role === 'admin';
+      const myEmail = currentAuth ? currentAuth.email : '';
+
+      if (isAdmin) {
+        const pending = (data || []).filter(r => r.status === 'PENDING');
+        countEl.innerText = pending.length;
+        if (pending.length > 0) {
+          panel.style.display = 'block';
+          listEl.innerHTML = pending.map(r => `
+            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 6px; padding: 6px 8px; font-size: 11px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
+                <span class="mono" style="color:var(--text); font-weight:600; font-size:10.5px;">${escapeHtml(r.user_email)}</span>
+                <span class="role-badge role-${r.requested_role}" style="font-size:9px; padding:1px 4px;">${r.requested_role}</span>
+              </div>
+              <div style="color:var(--text-dim); font-size:10px; margin-bottom:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(r.reason)}">${escapeHtml(r.reason)}</div>
+              <div style="display:flex; gap:4px; justify-content:flex-end;">
+                <button class="btn btn-primary btn-sm" style="padding:1px 6px; font-size:9.5px; background:#10b981;" onclick="approveAccessRequest(${r.id})">Approve</button>
+                <button class="btn btn-secondary btn-sm" style="padding:1px 6px; font-size:9.5px; color:#f87171;" onclick="rejectAccessRequest(${r.id})">Reject</button>
+              </div>
+            </div>
+          `).join('');
+        } else {
+          panel.style.display = 'none';
+        }
+      } else {
+        const myRequests = (data || []).filter(r => r.user_email === myEmail);
+        const activeOrPending = myRequests.filter(r => r.status === 'PENDING' || r.status === 'APPROVED');
+        countEl.innerText = activeOrPending.length;
+        if (activeOrPending.length > 0) {
+          panel.style.display = 'block';
+          listEl.innerHTML = activeOrPending.map(r => {
+            const isApproved = r.status === 'APPROVED';
+            const badgeColor = isApproved ? '#10b981' : '#f59e0b';
+            const bgBorder = isApproved ? 'rgba(16, 185, 129, 0.3)' : 'rgba(245, 158, 11, 0.3)';
+            return `
+              <div style="background: rgba(255,255,255,0.03); border: 1px solid ${bgBorder}; border-radius: 6px; padding: 6px 8px; font-size: 11px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="role-badge role-${r.requested_role}" style="font-size:9.5px;">${r.requested_role}</span>
+                  <span style="font-size:10px; font-weight:700; color:${badgeColor};">${r.status}</span>
+                </div>
+                <div style="color:var(--text-dim); font-size:10px; margin-top:3px;">
+                  ${isApproved ? 'Active elevation grant' : 'Awaiting admin review'}
+                </div>
+              </div>
+            `;
+          }).join('');
+        } else {
+          panel.style.display = 'none';
+        }
+      }
+    }
+
     async function loadApprovals() {
       const tbody = document.getElementById('approvals-tbody');
-      if (!tbody) return;
       try {
         const resp = await fetch(API + '/api/approvals');
         const data = await resp.json();
+        renderSidebarNotifications(data);
+        if (!tbody) return;
 
         const isAdmin = currentAuth && currentAuth.role === 'admin';
         const myEmail = currentAuth ? currentAuth.email : '';
@@ -1525,12 +1606,29 @@
           const err = await resp.json();
           throw new Error(err.detail || 'Failed to submit request');
         }
-        alert(`Access request submitted successfully for ${email} (Role: ${role}, Duration: ${duration}h).`);
+        if (errBox) {
+          errBox.style.color = '#10b981';
+          errBox.style.background = 'rgba(16, 185, 129, 0.1)';
+          errBox.style.border = '1px solid rgba(16, 185, 129, 0.3)';
+          errBox.style.padding = '8px 12px';
+          errBox.style.borderRadius = '6px';
+          errBox.innerHTML = `✓ Access elevation request submitted for <strong>${escapeHtml(email)}</strong> (Role: ${role}, Duration: ${duration}h). Notification sent to administrator.`;
+          errBox.style.display = 'block';
+        } else {
+          alert(`Access request submitted successfully for ${email} (Role: ${role}, Duration: ${duration}h).`);
+        }
+        const reasonInput = document.getElementById('req-reason-input');
+        if (reasonInput) reasonInput.value = '';
         loadApprovals();
         loadAlerts();
         loadStats();
       } catch (e) {
         if (errBox) {
+          errBox.style.color = '#f87171';
+          errBox.style.background = 'rgba(239, 68, 68, 0.1)';
+          errBox.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+          errBox.style.padding = '8px 12px';
+          errBox.style.borderRadius = '6px';
           errBox.innerText = 'Submission error: ' + e.message;
           errBox.style.display = 'block';
         } else {
