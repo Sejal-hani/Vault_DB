@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 from config.settings import settings
 from src.vault_db.api.dependencies import get_engine, set_engine, close_engine
@@ -60,9 +60,12 @@ def create_app() -> FastAPI:
     async def serve_ui():
         index_file = templates_dir / "index.html"
         if not index_file.exists():
-            # Fallback to root index.html if present
             index_file = base_dir / "index.html"
-        return FileResponse(index_file)
+        if not index_file.exists():
+            index_file = static_dir / "index.html"
+        if index_file.exists():
+            return HTMLResponse(content=index_file.read_text(encoding="utf-8"), media_type="text/html")
+        return HTMLResponse("<h1>VaultDB Workstation UI</h1>", media_type="text/html")
 
     return app
 
