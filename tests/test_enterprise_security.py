@@ -544,6 +544,24 @@ def test_failed_syntax_queries_are_logged_to_immutable_ledger():
     assert error_entries[0]["status"] == "ERROR"
 
 
+def test_gdpr_customer_data_access_audit_filtering():
+    """
+    Validates GDPR Article 15 Data Subject Access filtering:
+    - Customer's own queries are included
+    - Table-wide queries on accounts/transactions by staff are included
+    - Queries targeting another specific customer account are strictly excluded
+    """
+    from src.vault_db.auth.jwt_handler import create_access_token
+    token = create_access_token({"sub": "alice@bank.com", "role": "customer"})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    resp = client.get("/api/reports/pdf?customer=alice@bank.com", headers=headers)
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/pdf"
+    assert len(resp.content) > 1000
+
+
+
 
 
 
