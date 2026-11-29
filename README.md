@@ -65,7 +65,7 @@ This is an academic/demo security middleware, not a certified GDPR, HIPAA, or PC
 | FR1 | Record query identity, SQL, time, target, and outcome | **Partial** | Queries submitted through VaultDB are logged, including denied and SQL-error attempts; durable records include rows affected. It does not intercept SQL sent directly to PostgreSQL by other applications or store returned row contents. |
 | FR2 | Keep an immutable audit history | **Partial** | Audit entries are appended to immudb and mirrored to PostgreSQL; PostgreSQL triggers reject ordinary updates, deletes, and truncates. A PostgreSQL superuser can bypass triggers, and the two-store write is not a distributed atomic transaction; verification detects mirror differences rather than making every system-level alteration impossible. |
 | FR3 | Enforce role-based table and operation access | **Implemented** | Server-side RBAC applies to VaultDB query execution. The project includes admin, writer, and reader policies as well as auditor, employee, and customer roles. |
-| FR4 | Display, filter, and sort audit records | **Implemented** | The dashboard and API support user, table, status/sensitivity, and time-range filtering, with newest records shown first. |
+| FR4 | Display, filter, and sort audit records | **Implemented** | The dashboard and API support user, table, status/sensitivity, and time-range filtering, with the latest 15,000 records available and newest records shown first. |
 | FR5 | Detect and flag sensitive queries | **Implemented** | SQL analysis identifies sensitive fields; records are flagged in the audit ledger and exposed in the dashboard. |
 | FR6 | Export compliance reports | **Implemented** | The API and dashboard generate filtered PDF audit reports. |
 | FR7 | Test PostgreSQL, access control, and 1,000+ queries | **Implemented and verified** | The full suite passed (162 tests); the corrected 1,000-query benchmark classified all attempts, reported zero SQL errors, and committed 1,000 ledger transactions. |
@@ -347,7 +347,7 @@ sequenceDiagram
 * **Cross-Tenant Violation Guard**: Explicit customer attempts to query foreign account numbers (`ACC-...`) or arbitrary user records are blocked with an immediate security denial and recorded into the ledger.
 
 ### Dynamic In-Flight Data Masking
-* **In-Flight PII Redaction**: Automatically redacts sensitive identifiers (Social Security Numbers as `***-**-XXXX`, credit card numbers, CVVs, and passwords) in query responses via [`src/vault_db/core/masking.py`](src/vault_db/core/masking.py).
+* **In-Flight PII Redaction**: Decrypts SSNs only when the server verifies an Admin identity; a client-supplied role label alone does not authorize access. Other roles see `***-**-XXXX` in query and table-preview responses, while audit records remain redacted via [`src/vault_db/core/masking.py`](src/vault_db/core/masking.py).
 * **Credential Secret Suppression**: Automatically strips security-critical credential columns (`password_hash`, `api_key`) from all tabular query results and Schema Explorer responses across all roles, preventing credential exfiltration while preserving server-side authentication.
 * **Masked Audit Trails**: Constants in SQL text are sanitized in both execution results and persistent audit logs, preventing PII leakage into compliance archives.
 
@@ -550,7 +550,7 @@ pytest tests/ -v
 * **100+ Adversarial SQL Vectors** ([`tests/test_attack_vectors.py`](tests/test_attack_vectors.py)): Multi-statement injection, CTE writes, `COPY PROGRAM`, `SET ROLE`, out-of-band schema drops, and comment truncation.
 * **Engine Immutability Triggers**: Verification that direct `UPDATE`, `DELETE`, and `TRUNCATE` operations on `vault_audit.audit_logs` are rejected by PostgreSQL.
 * **Cryptographic Merkle Proofs** ([`tests/test_immudb.py`](tests/test_immudb.py)): SHA-256 state root consistency and tamper detection logic.
-* **Enterprise Security & Approvals** ([`tests/test_enterprise_security.py`](tests/test_enterprise_security.py)): Evaluation of bulk thresholds (`>= 1,000` rows), after-hours windows, repeated denial accumulation, temporary JIT elevation, PDF compliance export, credential secret suppression (`password_hash`, `api_key`), and SSN masking for every role.
+* **Enterprise Security & Approvals** ([`tests/test_enterprise_security.py`](tests/test_enterprise_security.py)): Evaluation of bulk thresholds (`>= 1,000` rows), after-hours windows, repeated denial accumulation, temporary JIT elevation, PDF compliance export, credential secret suppression (`password_hash`, `api_key`), and admin-only SSN visibility.
 * **Tenant Isolation & Masking** ([`tests/test_rbac.py`](tests/test_rbac.py)): Customer row scoping and in-flight PII redaction.
 
 ---

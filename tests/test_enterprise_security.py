@@ -330,7 +330,7 @@ ROLE_USERS = {
 def test_no_secrets_in_results(role, table):
     """
     Validates that password_hash and api_key are NEVER leaked in query results
-    or column lists for ANY role, and that no role ever receives raw SSNs.
+    or column lists for ANY role, while only admins receive raw SSNs.
     """
     user_email = ROLE_USERS[role]
     try:
@@ -348,13 +348,14 @@ def test_no_secrets_in_results(role, table):
     assert "password_hash" not in text
     assert "api_key" not in text
 
-    # 2. Every role must see masked SSNs, never raw values.
-    assert not re.search(r"\b\d{3}-\d{2}-\d{4}\b", text)
     if "ssn" in [c.lower() for c in columns]:
         ssn_idx = [i for i, c in enumerate(columns) if c.lower() == "ssn"][0]
-        for row in results:
-            if row[ssn_idx]:
-                assert str(row[ssn_idx]).startswith("***-**-")
+        ssn_values = [str(row[ssn_idx]) for row in results if row[ssn_idx]]
+        if role == "admin":
+            assert all(re.fullmatch(r"\d{3}-\d{2}-\d{4}", value) for value in ssn_values)
+        else:
+            assert not re.search(r"\b\d{3}-\d{2}-\d{4}\b", text)
+            assert all(value.startswith("***-**-") for value in ssn_values)
 
 
 def test_schema_explorer_secrets_and_status_hidden():
@@ -362,7 +363,7 @@ def test_schema_explorer_secrets_and_status_hidden():
     Validates that the Schema Explorer endpoint (/api/tables/{table}):
     - Never leaks password_hash or api_key
     - Hides the 'status' column on the 'users' table
-    - Dynamically masks SSNs for all table previews
+    - Masks SSNs when no authenticated admin identity is supplied
     """
     # 1. Check users table
     resp_users = client.get("/api/tables/users")
@@ -380,7 +381,7 @@ def test_schema_explorer_secrets_and_status_hidden():
     data_accs = resp_accs.json()
     assert "password_hash" not in str(data_accs)
     assert "api_key" not in str(data_accs)
-    # Raw SSN pattern must never appear in table inspection
+    # Unauthenticated table inspection must not reveal raw SSNs.
     assert not re.search(r"\b\d{3}-\d{2}-\d{4}\b", str(data_accs["rows"]))
 
 

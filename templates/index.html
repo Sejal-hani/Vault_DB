@@ -195,7 +195,7 @@
           <div class="console-intro-content">
             <h2>Welcome to VaultDB</h2>
             <p>
-              VaultDB checks database access before a query runs. PostgreSQL stores the banking data; immudb keeps a tamper-evident record of queries and security events. SSNs are always masked.
+              VaultDB checks database access before a query runs. PostgreSQL stores the banking data; immudb keeps a tamper-evident record of queries and security events. Only authenticated admins can view SSNs; other roles see masked values.
             </p>
             <div class="intro-steps" aria-label="Getting started">
               <div><strong>1. Choose a role</strong><span>Switch persona to see its permissions.</span></div>
@@ -206,7 +206,7 @@
           <div class="console-intro-tags" aria-label="Security features">
             <span>PostgreSQL + immudb</span>
             <span>Role-based access</span>
-            <span>SSNs masked for everyone</span>
+            <span>SSNs visible to admins only</span>
           </div>
         </div>
         <div class="panel-card">
@@ -261,7 +261,7 @@
                     <option value="auditor-write-blocked">Auditor: Attempt transaction modification (Blocked)</option>
                   </optgroup>
                   <optgroup label="Administrator Scenarios">
-                    <option value="admin-overview">Admin: High-value account audit (SSN masked)</option>
+                    <option value="admin-overview">Admin: High-value account audit (SSN visible)</option>
                     <option value="admin-users-manage">Admin: Inspect user access directory</option>
                   </optgroup>
                   <optgroup label="Security & Threat Scenarios">

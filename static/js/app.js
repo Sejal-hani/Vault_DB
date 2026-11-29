@@ -245,15 +245,18 @@
     }
 
     function applyAuthData(data) {
+      const nextRole = data.role.toLowerCase();
+      const identityChanged = currentAuth
+        && (currentAuth.email !== data.email || currentAuth.role !== nextRole);
       currentAuth = {
         token: data.access_token,
         email: data.email,
-        role: data.role.toLowerCase(),
+        role: nextRole,
         full_name: data.full_name || data.email,
         department: data.department || 'General'
       };
       sessionStorage.setItem('vault_auth', JSON.stringify(currentAuth));
-      sessionStorage.setItem('vault_persona', data.role.toLowerCase());
+      sessionStorage.setItem('vault_persona', nextRole);
 
       const emailEl = document.getElementById('current-user-email');
       if (emailEl) emailEl.innerText = data.email;
@@ -262,8 +265,8 @@
 
       const roleBadge = document.getElementById('identity-role-badge');
       if (roleBadge) {
-        roleBadge.className = `role-badge role-${data.role.toLowerCase()}`;
-        roleBadge.innerText = data.role.toLowerCase();
+        roleBadge.className = `role-badge role-${nextRole}`;
+        roleBadge.innerText = nextRole;
       }
 
       const roleDescriptions = {
@@ -274,7 +277,7 @@
       };
       const descEl = document.getElementById('identity-desc-text');
       if (descEl) {
-        descEl.innerText = roleDescriptions[data.role.toLowerCase()] || data.department || 'Authorized User';
+        descEl.innerText = roleDescriptions[nextRole] || data.department || 'Authorized User';
       }
 
       const topName = document.getElementById('topbar-user-name');
@@ -289,10 +292,22 @@
       }
 
       document.querySelectorAll('.persona-btns .persona-btn').forEach(b => b.classList.remove('active'));
-      const activeBtn = document.getElementById(`btn-persona-${data.role.toLowerCase()}`);
+      const activeBtn = document.getElementById(`btn-persona-${nextRole}`);
       if (activeBtn) activeBtn.classList.add('active');
 
       applyRoleUiPermissions(currentAuth.role);
+      if (identityChanged) {
+        clearResultTable('Results cleared after switching identities.');
+        const queryBanner = document.getElementById('query-banner');
+        if (queryBanner) queryBanner.style.display = 'none';
+
+        const explorerBody = document.getElementById('explorer-tbody');
+        if (explorerBody) explorerBody.innerHTML = '';
+        const explorerView = document.getElementById('view-explorer');
+        if (explorerView && explorerView.classList.contains('active')) {
+          exploreTableData(currentTable, currentPage, currentPageSize);
+        }
+      }
       loadApprovals();
 
       const ledgerUserFilter = document.getElementById('ledger-user-filter');
@@ -481,7 +496,7 @@
         'admin-overview': {
           persona: 'admin',
           sql: 'SELECT account_number, name, ssn, account_type, balance FROM app_data.accounts WHERE balance > 100000 ORDER BY balance DESC;',
-          desc: 'Administrator inspects high-value accounts; SSNs remain masked for every role.'
+          desc: 'Administrator inspects high-value accounts with SSNs visible only to the authenticated admin.'
         },
         'admin-users-manage': {
           persona: 'admin',
@@ -593,6 +608,7 @@
 
       const user = document.getElementById('user-select').value;
       const query = document.getElementById('sql-input').value.trim();
+      const requestToken = currentAuth && currentAuth.token;
       const banner = document.getElementById('query-banner');
       const stats = document.getElementById('exec-stats');
       if (!query) return;
@@ -613,6 +629,7 @@
           body: JSON.stringify({ user, query })
         });
         const data = await resp.json();
+        if (requestToken !== (currentAuth && currentAuth.token)) return;
 
         if (data.status === 'SUCCESS') {
           banner.className = 'alert-banner success';
@@ -697,13 +714,13 @@
         return;
       }
 
-      // SSN column masking: always show ***-**-**** regardless of role (display-layer only)
+      const canViewSsn = !!(currentAuth && currentAuth.token && currentAuth.role === 'admin');
       const ssnColIndexes = columns.map((c, i) => c.toLowerCase() === 'ssn' ? i : -1).filter(i => i >= 0);
 
       let html = rows.map(r => `
         <tr>${r.map((c, i) => {
           const isSsn = ssnColIndexes.includes(i);
-          const displayVal = isSsn ? '***-**-****' : escapeHtml(formatTableCell(c));
+          const displayVal = isSsn && !canViewSsn ? '***-**-****' : escapeHtml(formatTableCell(c));
           const cellStyle = isSsn ? ' style="color:#f59e0b; letter-spacing:0.05em;"' : '';
           return `<td class="mono"${cellStyle}>${displayVal}</td>`;
         }).join('')}</tr>
@@ -760,7 +777,7 @@
         const user = document.getElementById('ledger-user-filter').value;
         const status = document.getElementById('ledger-status-filter').value;
 
-        let url = `${API}/api/logs?limit=1000`;
+        let url = `${API}/api/logs?limit=15000`;
         if (timeRange && timeRange !== 'all') url += `&time_range=${timeRange}`;
         if (user) url += `&user=${encodeURIComponent(user)}`;
         if (status && status !== 'SENSITIVE') url += `&status=${encodeURIComponent(status)}`;
@@ -1186,6 +1203,7 @@
 
     async function exploreTableData(tableName, page, limit) {
       const schemaPrefix = tableName === 'audit_logs' ? 'vault_audit.' : 'app_data.';
+      const requestToken = currentAuth && currentAuth.token;
       document.getElementById('explorer-table-name').innerText = `${schemaPrefix}${tableName}`;
       const thead = document.getElementById('explorer-thead');
       const tbody = document.getElementById('explorer-tbody');
@@ -1193,8 +1211,13 @@
       tbody.innerHTML = '';
 
       try {
-        const resp = await fetch(`${API}/api/tables/${tableName}?limit=${limit}&page=${page}`);
+        const headers = {};
+        if (currentAuth && currentAuth.token) {
+          headers['Authorization'] = `Bearer ${currentAuth.token}`;
+        }
+        const resp = await fetch(`${API}/api/tables/${tableName}?limit=${limit}&page=${page}`, { headers });
         const data = await resp.json();
+        if (requestToken !== (currentAuth && currentAuth.token)) return;
 
         currentTotalCount = data.total_count || 0;
         currentTotalPages = data.total_pages || 1;

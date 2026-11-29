@@ -9,12 +9,13 @@ import math
 import psycopg
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Cookie, Header, HTTPException, Query, Request, Response
 
 from config.settings import settings
 from src.vault_db.api.dependencies import get_engine, serialize_item
+from src.vault_db.auth.dependencies import get_current_user
 from src.vault_db.reports.pdf_generator import generate_audit_pdf_report
-from src.vault_db.core.masking import mask_ssn, strip_hidden_columns
+from src.vault_db.core.masking import decrypt_field, mask_ssn, strip_hidden_columns
 from src.vault_db.api.models import (
     AuditLogEntry,
     VerifyLogResponse,
@@ -26,11 +27,12 @@ from src.vault_db.api.models import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Audit & Compliance"])
+MAX_AUDIT_LOG_LIMIT = 15000
 
 
 @router.get("/logs", response_model=List[AuditLogEntry])
 async def get_logs(
-    limit: int = Query(default=100, ge=1, le=1000),
+    limit: int = Query(default=MAX_AUDIT_LOG_LIMIT, ge=1, le=MAX_AUDIT_LOG_LIMIT),
     source: str = Query(default="immudb", pattern="^(immudb|postgres)$"),
     user: Optional[str] = Query(default=None, description="Filter by user email"),
     table: Optional[str] = Query(default=None, description="Filter by table name"),
@@ -40,14 +42,20 @@ async def get_logs(
     """
     Retrieves the latest audit logs from the immutable immudb ledger (or postgres fallback).
     Supports filtering by user, table, status, and date range (last 24h, last 7 days, last 30 days).
-    Supports retrieving up to 1,000 live audit records.
+    Supports retrieving up to 15,000 live audit records.
     """
     eng = get_engine()
     # Fetch an adequate window from immudb so that valid query records fill the requested limit
-    fetch_limit = min(2000, max(500, limit * 2)) if (user or table or status or (time_range and time_range != "all")) else min(2000, max(200, limit + 50))
-    if limit >= 1000:
-        fetch_limit = 2000
+    has_filters = user or table or status or (time_range and time_range != "all")
+    if has_filters:
+        fetch_limit = min(MAX_AUDIT_LOG_LIMIT * 2, max(500, limit * 2))
+    else:
+        fetch_limit = min(MAX_AUDIT_LOG_LIMIT * 2, max(200, limit + 50))
     raw_logs = eng.get_audit_logs(limit=fetch_limit, source=source)
+    recent_alerts = []
+    if any(not entry.get("is_anomaly") for entry in raw_logs):
+        from src.vault_db.core.alerts import AlertDispatcher
+        recent_alerts = AlertDispatcher.get_recent_alerts(limit=50)
 
     now = datetime.now(timezone.utc)
     cutoff = None
@@ -74,8 +82,6 @@ async def get_logs(
         anom_flags = list(entry.get("anomalies") or [])
 
         if not is_anom:
-            from src.vault_db.core.alerts import AlertDispatcher
-            recent_alerts = AlertDispatcher.get_recent_alerts(limit=50)
             log_id = entry.get("id")
             for a in recent_alerts:
                 if a.get("immudb_log_id") == log_id:
@@ -377,7 +383,7 @@ async def get_dashboard_stats():
             pass
     except Exception as e:
         logger.warning(f"Error querying Postgres for dashboard stats: {e}")
-        logs = eng.get_audit_logs(limit=1000, source="immudb")
+        logs = eng.get_audit_logs(limit=MAX_AUDIT_LOG_LIMIT, source="immudb")
         total = len(logs)
         success_count = sum(1 for l in logs if l.get("status") == "SUCCESS")
         denied_count = sum(1 for l in logs if l.get("status") == "DENIED")
@@ -573,15 +579,26 @@ async def list_schema_tables():
 @router.get("/tables/{table_name}")
 async def inspect_table_data(
     table_name: str,
+    request: Request,
     limit: int = Query(default=50, ge=1, le=1000),
     page: Optional[int] = Query(default=None, ge=1),
     offset: Optional[int] = Query(default=None, ge=0),
+    authorization: Optional[str] = Header(None),
+    x_api_key: Optional[str] = Header(None),
+    vault_session: Optional[str] = Cookie(None),
 ):
     """
     Returns tabular data with pagination for exploring schema contents.
     Dynamically resolves table from any non-system PostgreSQL schema.
     Supports pagination parameters: limit, page, and offset.
     """
+    can_view_unmasked_ssn = False
+    if authorization or x_api_key or vault_session:
+        authenticated_user = await get_current_user(
+            request, authorization, x_api_key, vault_session
+        )
+        can_view_unmasked_ssn = authenticated_user.role.lower() == "admin"
+
     clean_name = table_name.lower().strip()
     eng = get_engine()
 
@@ -644,7 +661,10 @@ async def inspect_table_data(
         row_list = [serialize_item(cell) for cell in row]
         for s_idx in ssn_indices:
             if s_idx < len(row_list) and row_list[s_idx] is not None:
-                row_list[s_idx] = mask_ssn(row_list[s_idx])
+                if can_view_unmasked_ssn:
+                    row_list[s_idx] = serialize_item(decrypt_field(row[s_idx]))
+                else:
+                    row_list[s_idx] = mask_ssn(row_list[s_idx])
         clean_rows.append(row_list)
 
     return {

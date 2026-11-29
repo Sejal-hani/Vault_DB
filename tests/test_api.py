@@ -53,6 +53,109 @@ def test_execute_query_denied():
     assert "Access Denied" in data["error"]
 
 
+def test_ssn_unmasked_only_for_authenticated_admin(monkeypatch):
+    from fastapi import HTTPException
+    from src.vault_db.api.routes import query
+    from src.vault_db.auth.dependencies import AuthenticatedUser
+    from src.vault_db.core.masking import mask_tabular_results
+
+    class StubEngine:
+        def __init__(self):
+            self.allow_unmasked_ssn = None
+
+        def execute(
+            self, query, params, app_user, client_ip, allow_unmasked_ssn=None
+        ):
+            self.allow_unmasked_ssn = allow_unmasked_ssn
+            results, is_masked, masked_fields = mask_tabular_results(
+                ["ssn"],
+                [["123-45-6789"]],
+                "admin",
+                allow_unmasked_ssn=allow_unmasked_ssn,
+            )
+            return {
+                "results": results,
+                "columns": ["ssn"],
+                "is_sensitive": True,
+                "is_masked": is_masked,
+                "masked_fields": masked_fields,
+            }
+
+    engine = StubEngine()
+    monkeypatch.setattr(query, "get_engine", lambda: engine)
+
+    async def authenticated_admin(request, *args):
+        return AuthenticatedUser(
+            email="admin@bank.com",
+            role="admin",
+            full_name="Admin",
+        )
+
+    monkeypatch.setattr(query, "get_current_user", authenticated_admin)
+    admin_response = client.post(
+        "/api/execute",
+        headers={"Authorization": "Bearer test-token"},
+        json={"user": "admin@bank.com", "query": "SELECT ssn FROM app_data.accounts;"},
+    )
+    assert admin_response.status_code == 200
+    assert engine.allow_unmasked_ssn is True
+    assert admin_response.json()["results"] == [["123-45-6789"]]
+
+    async def unauthenticated(request, *args):
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    monkeypatch.setattr(query, "get_current_user", unauthenticated)
+    spoofed_admin_response = client.post(
+        "/api/execute",
+        json={"user": "admin@bank.com", "query": "SELECT ssn FROM app_data.accounts;"},
+    )
+    assert spoofed_admin_response.status_code == 200
+    assert engine.allow_unmasked_ssn is False
+    assert spoofed_admin_response.json()["results"] == [["***-**-6789"]]
+
+
+def test_table_explorer_unmasks_ssn_only_for_authenticated_admin(monkeypatch):
+    from src.vault_db.api.routes import audit
+    from src.vault_db.auth.dependencies import AuthenticatedUser
+    from src.vault_db.core.crypto import encrypt_field
+
+    encrypted_ssn = encrypt_field("123-45-6789")
+
+    class StubPostgres:
+        def execute_query(self, sql, params=None):
+            if "information_schema.tables" in sql:
+                return [("app_data",)], [], None
+            if "COUNT(*)" in sql:
+                return [(1,)], [], None
+            if "information_schema.columns" in sql:
+                return [], [], None
+            return [(encrypted_ssn,)], ["ssn"], None
+
+    class StubEngine:
+        postgres = StubPostgres()
+
+    monkeypatch.setattr(audit, "get_engine", lambda: StubEngine())
+
+    masked_response = client.get("/api/tables/accounts?limit=1")
+    assert masked_response.status_code == 200
+    assert masked_response.json()["rows"] == [["***-**-6789"]]
+
+    async def authenticated_admin(request, *args):
+        return AuthenticatedUser(
+            email="admin@bank.com",
+            role="admin",
+            full_name="Admin",
+        )
+
+    monkeypatch.setattr(audit, "get_current_user", authenticated_admin)
+    admin_response = client.get(
+        "/api/tables/accounts?limit=1",
+        headers={"Authorization": "Bearer test-token"},
+    )
+    assert admin_response.status_code == 200
+    assert admin_response.json()["rows"] == [["123-45-6789"]]
+
+
 def test_query_execution_error_is_audited():
     response = client.post(
         "/api/execute",
@@ -96,6 +199,28 @@ def test_get_logs_endpoint():
     logs = response.json()
     assert isinstance(logs, list)
     assert len(logs) > 0
+
+
+def test_get_logs_accepts_15000_limit(monkeypatch):
+    from src.vault_db.api.routes import audit
+
+    records = [
+        {"id": log_id, "action": "QUERY", "table": "accounts", "status": "SUCCESS", "is_anomaly": True}
+        for log_id in range(1, 15001)
+    ]
+
+    class StubEngine:
+        def get_audit_logs(self, limit, source):
+            assert limit == 15050
+            assert source == "immudb"
+            return records
+
+    monkeypatch.setattr(audit, "get_engine", lambda: StubEngine())
+
+    response = client.get("/api/logs?limit=15000")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 15000
 
 
 def test_verify_log_endpoint():

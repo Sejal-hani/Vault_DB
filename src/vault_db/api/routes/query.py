@@ -48,6 +48,9 @@ async def execute_query(
             params=tuple(req.params) if req.params else None,
             app_user=resolved_user,
             client_ip=client_ip,
+            allow_unmasked_ssn=bool(
+                authenticated_user and authenticated_user.role.lower() == "admin"
+            ),
         )
 
         clean_results = None

@@ -299,14 +299,14 @@ def test_client_connect_authentication():
 # ------------------------------------------------------------------------------
 
 def test_dynamic_data_masking():
-    """Validates dynamic masking of SSN for every role and credential stripping."""
+    """Validates admin-only SSN visibility and credential stripping."""
     columns = ["account_number", "name", "ssn", "balance"]
     rows = [
         ["ACCT1001", "Alice Smith", "123-45-6789", 45000.00],
         ["ACCT1002", "Bob Jones", "987-65-4321", 12500.00],
     ]
     
-    # SSNs must be masked regardless of role.
+    # Non-admin roles must receive masked SSNs.
     masked_rows, is_masked, masked_cols = mask_tabular_results(columns, rows, "customer")
     assert is_masked is True
     assert "ssn" in masked_cols
@@ -314,14 +314,34 @@ def test_dynamic_data_masking():
     assert masked_rows[1][2] == "***-**-4321"
 
     admin_rows, is_masked_admin, admin_masked_cols = mask_tabular_results(columns, rows, "admin")
-    assert is_masked_admin is True
-    assert "ssn" in admin_masked_cols
-    assert admin_rows[0][2] == "***-**-6789"
+    assert is_masked_admin is False
+    assert admin_masked_cols == []
+    assert admin_rows[0][2] == "123-45-6789"
+    assert admin_rows[1][2] == "987-65-4321"
+
+    restricted_admin_rows, _, _ = mask_tabular_results(
+        columns, rows, "admin", allow_unmasked_ssn=False
+    )
+    assert restricted_admin_rows[0][2] == "***-**-6789"
+
+    elevated_customer_rows, _, _ = mask_tabular_results(
+        columns, rows, "customer", allow_unmasked_ssn=True
+    )
+    assert elevated_customer_rows[0][2] == "***-**-6789"
 
     # Auditor role also receives dynamically masked PII.
     aud_rows, is_masked_aud, _ = mask_tabular_results(columns, rows, "auditor")
     assert is_masked_aud is True
     assert aud_rows[0][2] == "***-**-6789"
+
+    admin_columns = ["ssn", "password_hash", "api_key"]
+    admin_secret_rows, _, _ = mask_tabular_results(
+        admin_columns,
+        [["123-45-6789", "hash", "key"]],
+        "admin",
+    )
+    assert admin_columns == ["ssn"]
+    assert admin_secret_rows == [["123-45-6789"]]
 
 
 def test_row_level_security_scoping():
