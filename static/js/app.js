@@ -7,8 +7,6 @@
     let currentTotalCount = 0;
     let sortColumn = 'id';
     let sortAscending = false;
-    let loadedAlertKeys = new Set();
-    let hasLoadedAlerts = false;
 
     function setActiveKpiCard(type) {
       document.querySelectorAll('.kpi-grid .kpi-card').forEach(c => c.classList.remove('active'));
@@ -167,20 +165,27 @@
       }
     }
 
-    const DEMO_CREDENTIALS = {
-      'admin': { email: 'admin@bank.com', password: 'AdminPass123!' },
-      'auditor': { email: 'compliance.lead@bank.com', password: 'AuditorPass123!' },
-      'employee': { email: 'john@bank.com', password: 'EmployeePass123!' },
-      'customer': { email: 'alice@bank.com', password: 'CustomerPass123!' }
-    };
+    let currentAuth = (() => {
+      try {
+        const stored = sessionStorage.getItem('vault_auth');
+        if (stored) return JSON.parse(stored);
+      } catch (e) {}
+      return {
+        token: null,
+        email: 'admin@bank.com',
+        role: 'admin',
+        full_name: 'Chief Security Officer',
+        department: 'SecOps'
+      };
+    })();
 
-    let currentAuth = {
-      token: null,
-      email: 'admin@bank.com',
-      role: 'admin',
-      full_name: 'Chief Security Officer',
-      department: 'SecOps'
-    };
+    function getAuthHeaders(extraHeaders = {}) {
+      const headers = { ...extraHeaders };
+      if (currentAuth && currentAuth.token) {
+        headers['Authorization'] = `Bearer ${currentAuth.token}`;
+      }
+      return headers;
+    }
 
     function toggleAccountMenu(e) {
       if (e) e.stopPropagation();
@@ -217,7 +222,36 @@
           throw new Error(err.detail || 'Invalid email or password');
         }
         const data = await resp.json();
-        applyAuthData(data);
+        currentAuth = {
+          token: data.access_token,
+          email: data.email,
+          role: data.role.toLowerCase(),
+          full_name: data.full_name || data.email,
+          department: data.department || 'General'
+        };
+        sessionStorage.setItem('vault_auth', JSON.stringify(currentAuth));
+        sessionStorage.setItem('vault_persona', data.role.toLowerCase());
+
+        document.getElementById('current-user-email').innerText = data.email;
+        document.getElementById('user-select').value = data.email;
+        const roleBadge = document.getElementById('identity-role-badge');
+        if (roleBadge) {
+          roleBadge.className = `role-badge role-${data.role.toLowerCase()}`;
+          roleBadge.innerText = data.role.toLowerCase();
+        }
+        const descText = document.getElementById('identity-desc-text');
+        if (descText) descText.innerText = currentAuth.full_name;
+
+        const topName = document.getElementById('topbar-user-name');
+        if (topName) topName.innerText = currentAuth.full_name;
+        const topRole = document.getElementById('topbar-user-role');
+        if (topRole) topRole.innerText = currentAuth.role;
+
+        document.querySelectorAll('.persona-btns .persona-btn').forEach(b => b.classList.remove('active'));
+        const activeBtn = document.getElementById(`btn-persona-${currentAuth.role}`);
+        if (activeBtn) activeBtn.classList.add('active');
+
+        applyRoleUiPermissions(currentAuth.role);
         const drop = document.getElementById('account-dropdown');
         if (drop) drop.style.display = 'none';
       } catch (err) {
@@ -225,95 +259,6 @@
           errBox.innerText = err.message;
           errBox.style.display = 'block';
         }
-      }
-    }
-
-    function showToast(message, type = 'info') {
-      const container = document.getElementById('toast-container');
-      if (!container) return;
-      const pill = document.createElement('div');
-      pill.className = `toast-pill toast-${type}`;
-      pill.setAttribute('role', type === 'error' ? 'alert' : 'status');
-      pill.innerHTML = `<span>${escapeHtml(message)}</span>`;
-      container.appendChild(pill);
-      setTimeout(() => {
-        pill.style.opacity = '0';
-        pill.style.transform = 'translateY(-8px) scale(0.95)';
-        pill.style.transition = 'all 0.25s ease-out';
-        setTimeout(() => pill.remove(), 260);
-      }, 3200);
-    }
-
-    function applyAuthData(data) {
-      const nextRole = data.role.toLowerCase();
-      const identityChanged = currentAuth
-        && (currentAuth.email !== data.email || currentAuth.role !== nextRole);
-      currentAuth = {
-        token: data.access_token,
-        email: data.email,
-        role: nextRole,
-        full_name: data.full_name || data.email,
-        department: data.department || 'General'
-      };
-      sessionStorage.setItem('vault_auth', JSON.stringify(currentAuth));
-      sessionStorage.setItem('vault_persona', nextRole);
-
-      const emailEl = document.getElementById('current-user-email');
-      if (emailEl) emailEl.innerText = data.email;
-      const userSelect = document.getElementById('user-select');
-      if (userSelect) userSelect.value = data.email;
-
-      const roleBadge = document.getElementById('identity-role-badge');
-      if (roleBadge) {
-        roleBadge.className = `role-badge role-${nextRole}`;
-        roleBadge.innerText = nextRole;
-      }
-
-      const roleDescriptions = {
-        'admin': 'Chief Security Officer',
-        'auditor': 'Independent Compliance Auditor',
-        'employee': 'Commercial Lending & Branch Operations',
-        'customer': 'Retail Banking Client'
-      };
-      const descEl = document.getElementById('identity-desc-text');
-      if (descEl) {
-        descEl.innerText = roleDescriptions[nextRole] || data.department || 'Authorized User';
-      }
-
-      const topName = document.getElementById('topbar-user-name');
-      if (topName) topName.innerText = currentAuth.full_name;
-      const topRole = document.getElementById('topbar-user-role');
-      if (topRole) topRole.innerText = currentAuth.role;
-
-      const reqUserSelect = document.getElementById('req-user-email');
-      if (reqUserSelect) {
-        reqUserSelect.value = data.email;
-        if (typeof validateReqRoles === 'function') validateReqRoles();
-      }
-
-      document.querySelectorAll('.persona-btns .persona-btn').forEach(b => b.classList.remove('active'));
-      const activeBtn = document.getElementById(`btn-persona-${nextRole}`);
-      if (activeBtn) activeBtn.classList.add('active');
-
-      applyRoleUiPermissions(currentAuth.role);
-      if (identityChanged) {
-        clearResultTable('Results cleared after switching identities.');
-        const queryBanner = document.getElementById('query-banner');
-        if (queryBanner) queryBanner.style.display = 'none';
-
-        const explorerBody = document.getElementById('explorer-tbody');
-        if (explorerBody) explorerBody.innerHTML = '';
-        const explorerView = document.getElementById('view-explorer');
-        if (explorerView && explorerView.classList.contains('active')) {
-          exploreTableData(currentTable, currentPage, currentPageSize);
-        }
-      }
-      loadApprovals();
-
-      const ledgerUserFilter = document.getElementById('ledger-user-filter');
-      if (ledgerUserFilter && ledgerUserFilter.value) {
-        ledgerUserFilter.value = data.email;
-        loadAuditLogs();
       }
     }
 
@@ -390,8 +335,8 @@
         }
       }
 
-      loadApprovals();
       if (!isCustomer) {
+        loadApprovals();
         loadAlerts();
       }
     }
@@ -405,7 +350,46 @@
       try {
         const resp = await fetch(`${API}/api/auth/demo-login/${persona}`, { method: 'POST' });
         const data = await resp.json();
-        applyAuthData(data);
+
+        currentAuth = {
+          token: data.access_token,
+          email: data.email,
+          role: data.role.toLowerCase(),
+          full_name: data.full_name || data.email,
+          department: data.department || 'General'
+        };
+        sessionStorage.setItem('vault_auth', JSON.stringify(currentAuth));
+
+        document.getElementById('current-user-email').innerText = data.email;
+        document.getElementById('user-select').value = data.email;
+
+        const roleBadge = document.getElementById('identity-role-badge');
+        roleBadge.className = `role-badge role-${data.role.toLowerCase()}`;
+        roleBadge.innerText = data.role.toLowerCase();
+
+        const roleDescriptions = {
+          'admin': 'Chief Security Officer',
+          'auditor': 'Independent Compliance Auditor',
+          'employee': 'Commercial Lending & Branch Operations',
+          'customer': 'Retail Banking Client'
+        };
+        document.getElementById('identity-desc-text').innerText = roleDescriptions[persona.toLowerCase()] || data.department;
+
+        const topName = document.getElementById('topbar-user-name');
+        if (topName) topName.innerText = currentAuth.full_name;
+        const topRole = document.getElementById('topbar-user-role');
+        if (topRole) topRole.innerText = currentAuth.role;
+
+        const reqUserSelect = document.getElementById('req-user-email');
+        if (reqUserSelect) reqUserSelect.value = data.email;
+
+        applyRoleUiPermissions(currentAuth.role);
+
+        const ledgerUserFilter = document.getElementById('ledger-user-filter');
+        if (ledgerUserFilter && ledgerUserFilter.value) {
+          ledgerUserFilter.value = data.email;
+          loadAuditLogs();
+        }
       } catch (err) {
         console.error('Failed to switch persona:', err);
       }
@@ -496,7 +480,7 @@
         'admin-overview': {
           persona: 'admin',
           sql: 'SELECT account_number, name, ssn, account_type, balance FROM app_data.accounts WHERE balance > 100000 ORDER BY balance DESC;',
-          desc: 'Administrator inspects high-value accounts with SSNs visible only to the authenticated admin.'
+          desc: 'Administrator inspects high-value accounts with unmasked sensitive fields.'
         },
         'admin-users-manage': {
           persona: 'admin',
@@ -536,7 +520,14 @@
 
     async function simulateTampering() {
       try {
-        const resp = await fetch(`${API}/api/tamper-demo/simulate`, { method: 'POST' });
+        const resp = await fetch(`${API}/api/tamper-demo/simulate`, {
+          method: 'POST',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' })
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.detail || `HTTP ${resp.status}`);
+        }
         const data = await resp.json();
         await loadAuditLogs();
         verifyProof(data.log_id);
@@ -547,7 +538,14 @@
 
     async function restoreTamperedRecord(logId) {
       try {
-        const resp = await fetch(`${API}/api/tamper-demo/restore?log_id=${logId}`, { method: 'POST' });
+        const resp = await fetch(`${API}/api/tamper-demo/restore?log_id=${logId}`, {
+          method: 'POST',
+          headers: getAuthHeaders()
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.detail || `HTTP ${resp.status}`);
+        }
         const data = await resp.json();
         await verifyProof(logId);
         await loadAuditLogs();
@@ -608,7 +606,6 @@
 
       const user = document.getElementById('user-select').value;
       const query = document.getElementById('sql-input').value.trim();
-      const requestToken = currentAuth && currentAuth.token;
       const banner = document.getElementById('query-banner');
       const stats = document.getElementById('exec-stats');
       if (!query) return;
@@ -629,11 +626,13 @@
           body: JSON.stringify({ user, query })
         });
         const data = await resp.json();
-        if (requestToken !== (currentAuth && currentAuth.token)) return;
+
+        const txId = data.tx_id || data.ledger_tx_id || data.immudb_tx_id;
+        const logId = data.log_id || data.ledger_log_id || data.immudb_log_id;
 
         if (data.status === 'SUCCESS') {
           banner.className = 'alert-banner success';
-          let msg = `Executed successfully. Sealed in immudb at transaction #${data.immudb_tx_id}.`;
+          let msg = `Executed successfully. Sealed in Cryptographic Ledger at transaction #${txId || '-'}.`;
           if (data.is_sensitive) {
             msg += `<br><span style="color:#fbbf24; font-weight:600;">⚠ Sensitive query detected (PII)! Flagged in audit log (fields: ${(data.sensitive_fields||[]).join(', ')}).</span>`;
           }
@@ -648,26 +647,26 @@
           }
           banner.innerHTML = msg;
 
-          stats.innerText = `${data.execution_time_ms} ms | ${data.rows_affected} row(s) | Tx #${data.immudb_tx_id}`;
+          stats.innerText = `${data.execution_time_ms} ms | ${data.rows_affected} row(s) | Tx #${txId || '-'}`;
           lastQueryColumns = data.columns || [];
           lastQueryRows = data.results || [];
           renderResultTableLimited();
         } else if (data.status === 'DENIED') {
           banner.className = 'alert-banner denied';
           let msg = `<strong>Policy Violation Blocked:</strong> ${escapeHtml(data.error)}`;
-          if (data.immudb_tx_id) {
-            msg += `<br><span style="font-family:var(--font-mono); font-size:11px;">Attempt recorded in immudb at transaction #${data.immudb_tx_id} (Log #${data.immudb_log_id}).</span>`;
+          if (txId) {
+            msg += `<br><span style="font-family:var(--font-mono); font-size:11px;">Attempt recorded in Cryptographic Ledger at transaction #${txId} (Log #${logId || '-'}).</span>`;
           }
-          if (data.immudb_log_id) {
+          if (logId) {
             msg += `<br><div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-              <button class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10px;" onclick="viewSpecificLog(${data.immudb_log_id})">View this record (#${data.immudb_log_id}) &rarr;</button>
+              <button class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10px;" onclick="viewSpecificLog(${logId})">View this record (#${logId}) &rarr;</button>
               <button class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10px;" onclick="navigateToLedger('', false, true, 'total')">View all records &rarr;</button>
             </div>`;
           } else {
             msg += `<br><button class="btn btn-secondary btn-sm" style="margin-top:6px; padding:2px 8px; font-size:10px;" onclick="navigateToLedger('', false, true, 'total')">View in Audit Ledger &rarr;</button>`;
           }
           banner.innerHTML = msg;
-          stats.innerText = data.immudb_tx_id ? `Denied | Tx #${data.immudb_tx_id}` : 'Denied';
+          stats.innerText = txId ? `Denied | Tx #${txId}` : 'Denied';
           clearResultTable('Query blocked by access policy.');
         } else {
           banner.className = 'alert-banner warning';
@@ -714,16 +713,8 @@
         return;
       }
 
-      const canViewSsn = !!(currentAuth && currentAuth.token && currentAuth.role === 'admin');
-      const ssnColIndexes = columns.map((c, i) => c.toLowerCase() === 'ssn' ? i : -1).filter(i => i >= 0);
-
       let html = rows.map(r => `
-        <tr>${r.map((c, i) => {
-          const isSsn = ssnColIndexes.includes(i);
-          const displayVal = isSsn && !canViewSsn ? '***-**-****' : escapeHtml(formatTableCell(c));
-          const cellStyle = isSsn ? ' style="color:#f59e0b; letter-spacing:0.05em;"' : '';
-          return `<td class="mono"${cellStyle}>${displayVal}</td>`;
-        }).join('')}</tr>
+        <tr>${r.map(c => `<td class="mono">${escapeHtml(formatTableCell(c))}</td>`).join('')}</tr>
       `).join('');
 
       if (totalRows !== undefined && totalRows > rows.length) {
@@ -777,12 +768,19 @@
         const user = document.getElementById('ledger-user-filter').value;
         const status = document.getElementById('ledger-status-filter').value;
 
-        let url = `${API}/api/logs?limit=15000`;
+        let url = `${API}/api/logs?limit=1000`;
         if (timeRange && timeRange !== 'all') url += `&time_range=${timeRange}`;
         if (user) url += `&user=${encodeURIComponent(user)}`;
         if (status && status !== 'SENSITIVE') url += `&status=${encodeURIComponent(status)}`;
 
-        const resp = await fetch(url);
+        const resp = await fetch(url, { headers: getAuthHeaders() });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          console.warn("Audit logs fetch failed:", err);
+          cachedLedger = [];
+          filterLedger();
+          return;
+        }
         cachedLedger = await resp.json();
         const sideCount = document.getElementById('sidebar-log-count');
         if (sideCount) sideCount.innerText = cachedLedger.length;
@@ -855,9 +853,10 @@
       else if (timeRange === '30d') cutoff = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
 
       let filtered = cachedLedger.filter(l => {
+        const txVal = l.tx_id || l.ledger_tx_id || l.immudb_tx_id;
         const matchesSearch = !search ||
           (l.id && String(l.id).includes(cleanSearch)) ||
-          (l.immudb_tx_id && String(l.immudb_tx_id).includes(cleanSearch)) ||
+          (txVal && String(txVal).includes(cleanSearch)) ||
           (l.query && l.query.toLowerCase().includes(search)) ||
           (l.user && l.user.toLowerCase().includes(search)) ||
           (l.table && l.table.toLowerCase().includes(search)) ||
@@ -883,7 +882,7 @@
       filtered.sort((a, b) => {
         let valA = a[sortColumn];
         let valB = b[sortColumn];
-        if (sortColumn === 'id' || sortColumn === 'immudb_tx_id') {
+        if (sortColumn === 'id' || sortColumn === 'tx_id' || sortColumn === 'ledger_tx_id' || sortColumn === 'immudb_tx_id') {
           const numA = Number(valA) || 0;
           const numB = Number(valB) || 0;
           return sortAscending ? numA - numB : numB - numA;
@@ -1010,7 +1009,7 @@
             <td>${escapeHtml(l.action || '-')}</td>
             <td><code class="mono" style="color: var(--text-muted);">${escapeHtml(l.table || '-')}</code></td>
             <td style="white-space: nowrap;"><div style="display: inline-flex; align-items: center; gap: 4px;">${statusTag}${sensTag}${anomalyTag}</div></td>
-            <td class="mono" style="color: #93c5fd;">#${l.immudb_tx_id || '-'}</td>
+            <td class="mono" style="color: #93c5fd;">#${l.tx_id || l.ledger_tx_id || l.immudb_tx_id || '-'}</td>
             <td><button class="btn btn-secondary btn-sm" onclick="verifyProof(${l.id})">Verify proof</button></td>
             <td class="sql-cell" title="${escapeHtml(l.query || '')}">${escapeHtml(l.query || '')}</td>
           </tr>
@@ -1030,10 +1029,14 @@
       const modal = document.getElementById('proofModal');
       const body = document.getElementById('modal-content');
       modal.style.display = 'flex';
-      body.innerHTML = '<p style="color: var(--text-dim); font-size: 12px;">Querying immudb for cryptographic inclusion proof...</p>';
+      body.innerHTML = '<p style="color: var(--text-dim); font-size: 12px;">Querying Cryptographic Ledger for Merkle inclusion proof...</p>';
 
       try {
-        const resp = await fetch(`${API}/api/verify/${logId}`);
+        const resp = await fetch(`${API}/api/verify/${logId}`, { headers: getAuthHeaders() });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.detail || `HTTP ${resp.status}`);
+        }
         const data = await resp.json();
 
         const record = data.record || {};
@@ -1041,8 +1044,8 @@
         const ledgerPassed = data.ledger_integrity !== undefined ? !!data.ledger_integrity : !!data.verified;
         const mirrorPassed = data.mirror_match !== undefined ? !!data.mirror_match : !data.database_tampered;
         const rootHash = data.current_root_hash || '-';
-        const txId = data.tx_id || record.immudb_tx_id || '-';
-        const ledgerKey = data.immudb_key || `audit:log:${logId}`;
+        const txId = data.tx_id || data.ledger_tx_id || record.tx_id || record.ledger_tx_id || record.immudb_tx_id || '-';
+        const ledgerKey = data.ledger_key || data.immudb_key || `audit:log:${logId}`;
 
         const userStr = record.app_user || '-';
         const roleStr = record.user_role || '-';
@@ -1056,7 +1059,7 @@
           bannerHtml = `
             <div class="verdict-banner tampered">
               <span class="verdict-title">TAMPERED</span>
-              <span class="verdict-desc">PostgreSQL record differs from the cryptographic record sealed in immudb.</span>
+              <span class="verdict-desc">PostgreSQL record differs from the cryptographic record sealed in ledger.</span>
             </div>
           `;
         } else {
@@ -1068,12 +1071,12 @@
           `;
         }
 
-        // 2. Two independent checks: Ledger integrity (immudb Merkle proof) and PostgreSQL mirror match
+        // 2. Two independent checks: Ledger integrity (Cryptographic Merkle proof) and PostgreSQL mirror match
         const checklistHtml = `
           <div class="check-list">
             <div class="check-item">
               <span class="check-badge ${ledgerPassed ? 'pass' : 'fail'}">${ledgerPassed ? 'PASS' : 'FAIL'}</span>
-              <span>Ledger integrity (immudb Merkle proof)</span>
+              <span>Ledger integrity (Cryptographic Merkle proof)</span>
             </div>
             <div class="check-item">
               <span class="check-badge ${mirrorPassed ? 'pass' : 'fail'}">${mirrorPassed ? 'PASS' : 'FAIL'}</span>
@@ -1107,7 +1110,7 @@
                 <thead>
                   <tr>
                     <th style="width: 120px;">Field</th>
-                    <th>Sealed in immudb (trusted)</th>
+                    <th>Sealed in Ledger (trusted)</th>
                     <th>Current in PostgreSQL</th>
                   </tr>
                 </thead>
@@ -1185,25 +1188,40 @@
       document.getElementById('proofModal').style.display = 'none';
     }
 
-    async function loadTableMetadata() {
+    let cachedTableList = null;
+
+    async function loadTableMetadata(forceRefresh = false) {
+      // Fire table data fetch immediately in parallel so the active table renders without waiting
+      exploreTableData(currentTable, currentPage, currentPageSize);
+
+      if (cachedTableList && !forceRefresh) {
+        return;
+      }
+
       try {
-        const resp = await fetch(`${API}/api/tables`);
+        const resp = await fetch(`${API}/api/tables`, { headers: getAuthHeaders() });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          console.warn("Schema tables fetch failed:", err);
+          return;
+        }
         const tables = await resp.json();
+        cachedTableList = tables;
         const chipsContainer = document.getElementById('table-chips');
-        chipsContainer.innerHTML = tables.map(t => `
-          <button class="chip-btn ${t.name === currentTable ? 'active' : ''}" onclick="switchTable('${t.name}', this)">
-            ${t.name} <span style="font-size:10.5px; color:var(--text-dim);">(${t.row_count.toLocaleString()})</span>
-          </button>
-        `).join('');
+        if (chipsContainer) {
+          chipsContainer.innerHTML = tables.map(t => `
+            <button class="chip-btn ${t.name === currentTable ? 'active' : ''}" onclick="switchTable('${t.name}', this)">
+              ${t.name} <span style="font-size:10.5px; color:var(--text-dim);">(${t.row_count.toLocaleString()})</span>
+            </button>
+          `).join('');
+        }
       } catch(e) {
         console.error("Failed loading table metadata:", e);
       }
-      exploreTableData(currentTable, currentPage, currentPageSize);
     }
 
     async function exploreTableData(tableName, page, limit) {
       const schemaPrefix = tableName === 'audit_logs' ? 'vault_audit.' : 'app_data.';
-      const requestToken = currentAuth && currentAuth.token;
       document.getElementById('explorer-table-name').innerText = `${schemaPrefix}${tableName}`;
       const thead = document.getElementById('explorer-thead');
       const tbody = document.getElementById('explorer-tbody');
@@ -1211,13 +1229,13 @@
       tbody.innerHTML = '';
 
       try {
-        const headers = {};
-        if (currentAuth && currentAuth.token) {
-          headers['Authorization'] = `Bearer ${currentAuth.token}`;
+        const resp = await fetch(`${API}/api/tables/${tableName}?limit=${limit}&page=${page}`, { headers: getAuthHeaders() });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          thead.innerHTML = `<tr><th style="color:var(--red);">Access Denied: ${escapeHtml(err.detail || 'Failed to inspect table')}</th></tr>`;
+          return;
         }
-        const resp = await fetch(`${API}/api/tables/${tableName}?limit=${limit}&page=${page}`, { headers });
         const data = await resp.json();
-        if (requestToken !== (currentAuth && currentAuth.token)) return;
 
         currentTotalCount = data.total_count || 0;
         currentTotalPages = data.total_pages || 1;
@@ -1297,43 +1315,58 @@
       // Kept for navigation and change hooks
     }
 
-    function downloadFilteredPdfReport() {
+    async function downloadFilteredPdfReport() {
       const isCustomer = currentAuth && currentAuth.role === 'customer';
+      let url = `${API}/api/reports/pdf?limit=500`;
       if (isCustomer) {
         const timeRange = document.getElementById('report-customer-timerange') ? document.getElementById('report-customer-timerange').value : 'all';
-        let url = `${API}/api/reports/pdf?limit=500&customer=${encodeURIComponent(currentAuth.email || 'alice@bank.com')}`;
+        url += `&customer=${encodeURIComponent(currentAuth.email || 'alice@bank.com')}`;
         if (timeRange && timeRange !== 'all') {
           url += `&time_range=${encodeURIComponent(timeRange)}`;
         }
-        window.open(url, '_blank');
-        return;
+      } else {
+        const timeRange = document.getElementById('report-filter-timerange') ? document.getElementById('report-filter-timerange').value : 'all';
+        const user = document.getElementById('report-filter-user') ? document.getElementById('report-filter-user').value : '';
+        const role = document.getElementById('report-filter-role') ? document.getElementById('report-filter-role').value : '';
+        const status = document.getElementById('report-filter-status') ? document.getElementById('report-filter-status').value : '';
+
+        if (timeRange && timeRange !== 'all') {
+          url += `&time_range=${encodeURIComponent(timeRange)}`;
+        }
+        if (user) {
+          url += `&user=${encodeURIComponent(user)}`;
+        }
+        if (role) {
+          url += `&role=${encodeURIComponent(role)}`;
+        }
+        if (status) {
+          url += `&status=${encodeURIComponent(status)}`;
+        }
       }
 
-      const timeRange = document.getElementById('report-filter-timerange') ? document.getElementById('report-filter-timerange').value : 'all';
-      const user = document.getElementById('report-filter-user') ? document.getElementById('report-filter-user').value : '';
-      const role = document.getElementById('report-filter-role') ? document.getElementById('report-filter-role').value : '';
-      const status = document.getElementById('report-filter-status') ? document.getElementById('report-filter-status').value : '';
-
-      let url = `${API}/api/reports/pdf?limit=500`;
-      if (timeRange && timeRange !== 'all') {
-        url += `&time_range=${encodeURIComponent(timeRange)}`;
+      try {
+        const resp = await fetch(url, { headers: getAuthHeaders() });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.detail || `HTTP ${resp.status}`);
+        }
+        const blob = await resp.blob();
+        const downloadUrl = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = `VaultDB_Compliance_Report_${Date.now()}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(downloadUrl);
+      } catch (err) {
+        alert(`PDF generation failed: ${err.message}`);
       }
-      if (user) {
-        url += `&user=${encodeURIComponent(user)}`;
-      }
-      if (role) {
-        url += `&role=${encodeURIComponent(role)}`;
-      }
-      if (status) {
-        url += `&status=${encodeURIComponent(status)}`;
-      }
-
-      window.open(url, '_blank');
     }
 
     async function loadStats() {
       try {
-        const resp = await fetch(API + '/api/stats');
+        const resp = await fetch(API + '/api/stats', { headers: getAuthHeaders() });
         if (resp.ok) {
           const s = await resp.json();
           document.getElementById('kpi-total').innerText = (s.total_audited || 0).toLocaleString();
@@ -1346,7 +1379,7 @@
           const hEl = document.getElementById('kpi-height');
           if (hEl) hEl.innerText = '#' + (s.ledger_height || 0).toLocaleString();
           const pEl = document.getElementById('topbar-proof-text');
-          if (pEl) pEl.innerText = `immudb Merkle Root #${s.ledger_height} (Sealed)`;
+          if (pEl) pEl.innerText = `Cryptographic Merkle Root #${s.ledger_height} (Sealed)`;
         }
       } catch (e) {
         console.error("Error loading stats:", e);
@@ -1375,135 +1408,38 @@
           showView(savedViewId, navEl);
         }
       }
+      loadStats();
+      loadAuditLogs();
+      loadTableMetadata();
     });
-    loadStats();
-    loadAuditLogs();
-    loadTableMetadata();
     setInterval(loadStats, 10000);
-    setInterval(loadApprovals, 5000);
-    setInterval(() => {
-      if (currentAuth && currentAuth.role !== 'customer') loadAlerts();
-    }, 5000);
-
-    function renderSidebarNotifications(requests) {
-      const notifsPanel = document.getElementById('sidebar-notifs-panel');
-      const notifsList = document.getElementById('sidebar-notifs-list');
-      const notifCountBadge = document.getElementById('sidebar-notif-count');
-      const secNavBadge = document.getElementById('security-nav-badge');
-      if (!notifsPanel || !notifsList) return;
-
-      if (!currentAuth) {
-        notifsPanel.style.display = 'none';
-        if (secNavBadge) secNavBadge.style.display = 'none';
-        return;
-      }
-
-      const myRole = (currentAuth.role || '').toLowerCase();
-      const myEmail = (currentAuth.email || '').toLowerCase();
-
-      // Filter actionable pending requests for the logged-in user:
-      // 1. Admin: reviews all pending requests (except self-submitted)
-      // 2. Auditor: reviews requests targeting auditor role or auditor review (except self-submitted)
-      // 3. Other roles: reviews requests where requested_role matches their own role (except self-submitted)
-      const pendingForMe = (requests || []).filter(r => {
-        if (r.status !== 'PENDING') return false;
-        if ((r.user_email || '').toLowerCase() === myEmail) return false;
-        const reqRole = (r.requested_role || '').toLowerCase();
-        if (myRole === 'admin') return true;
-        if (myRole === 'auditor' && (reqRole === 'auditor' || reqRole === 'reader')) return true;
-        if (myRole === reqRole) return true;
-        return false;
-      });
-
-      const count = pendingForMe.length;
-      if (notifCountBadge) notifCountBadge.innerText = count;
-      if (secNavBadge) {
-        if (count > 0) {
-          secNavBadge.innerText = count;
-          secNavBadge.style.display = 'inline-block';
-        } else {
-          secNavBadge.style.display = 'none';
-        }
-      }
-
-      if (count === 0) {
-        notifsPanel.style.display = 'none';
-        notifsList.innerHTML = '';
-        return;
-      }
-
-      notifsPanel.style.display = 'block';
-      notifsList.innerHTML = pendingForMe.map(req => {
-        const userDisplay = escapeHtml(req.user_email);
-        const shortName = escapeHtml(req.user_email.split('@')[0]);
-        const tableBadge = req.requested_table && req.requested_table !== '*'
-          ? `<strong style="color:#60a5fa;">${escapeHtml(req.requested_table)}</strong>`
-          : `<span style="color:var(--text-dim);">all tables</span>`;
-        const reasonText = escapeHtml(req.reason || 'No justification specified');
-
-        return `
-          <div class="sidebar-notif-card" style="background: var(--panel-elevated); border: 1px solid var(--border); border-left: 3px solid #f59e0b; border-radius: 6px; padding: 9px 10px; font-size: 11px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.35);">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 4px;">
-              <div style="font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px;" title="${userDisplay}">
-                ${shortName}
-              </div>
-              <span class="mono" style="font-size: 9px; color: var(--text-dim); background: var(--bg); border: 1px solid var(--border); padding: 1px 4px; border-radius: 3px;">
-                ${req.duration_hours || 24}h
-              </span>
-            </div>
-            <div style="font-size: 10.5px; color: var(--text-muted); line-height: 1.35;">
-              Requests access to ${tableBadge} as <span class="role-badge role-${req.requested_role}" style="font-size: 9px; padding: 1px 4px;">${req.requested_role}</span>
-            </div>
-            <div style="font-size: 10px; color: var(--text-dim); background: var(--bg); padding: 4px 6px; border-radius: 4px; border: 1px solid var(--border-subtle); font-style: italic; max-height: 38px; overflow: hidden; text-overflow: ellipsis;" title="${reasonText}">
-              "${reasonText}"
-            </div>
-            <div style="display: flex; gap: 6px; margin-top: 3px;">
-              <button class="btn btn-primary btn-sm" style="flex: 1; padding: 4px 0; font-size: 10px; background: #10b981; border-color: #10b981; font-weight: 600; justify-content: center; cursor: pointer;" onclick="approveAccessRequest(${req.id})">
-                Approve
-              </button>
-              <button class="btn btn-secondary btn-sm" style="flex: 1; padding: 4px 0; font-size: 10px; color: #f87171; border-color: rgba(248, 113, 113, 0.35); font-weight: 600; justify-content: center; cursor: pointer;" onclick="rejectAccessRequest(${req.id})">
-                Decline
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
   
     async function loadApprovals() {
       const tbody = document.getElementById('approvals-tbody');
+      if (!tbody) return;
       try {
         const resp = await fetch(API + '/api/approvals');
         const data = await resp.json();
 
-        // Always render the leftmost sidebar notifications on all views
-        renderSidebarNotifications(data);
-
-        if (!tbody) return;
-
         const isAdmin = currentAuth && currentAuth.role === 'admin';
-        const myEmail = currentAuth ? (currentAuth.email || '').toLowerCase() : '';
-        const myRole = currentAuth ? (currentAuth.role || '').toLowerCase() : '';
+        const myEmail = currentAuth ? currentAuth.email : '';
 
         const titleEl = document.getElementById('approvals-table-title');
         if (titleEl) {
-          titleEl.innerText = (isAdmin || myRole === 'auditor') ? 'Actionable Elevation Requests & Active Grants' : 'My Access Requests';
+          titleEl.innerText = isAdmin ? 'Actionable Elevation Requests & Active Grants' : 'My Access Requests';
         }
 
         let visibleData = data || [];
         if (isAdmin) {
           // Admin: only view actionable requests (PENDING to approve/reject, and APPROVED to revoke)
           visibleData = visibleData.filter(r => r.status === 'PENDING' || r.status === 'APPROVED');
-        } else if (myRole === 'auditor') {
-          // Auditor sees requests targeted to auditor role, as well as their own submitted requests
-          visibleData = visibleData.filter(r => (r.requested_role || '').toLowerCase() === 'auditor' || (r.user_email || '').toLowerCase() === myEmail || r.status === 'PENDING');
         } else {
-          // Non-admin (Employee, Customer): strictly see their own submitted requests
-          visibleData = visibleData.filter(r => (r.user_email || '').toLowerCase() === myEmail);
+          // Non-admin (Employee, Auditor, Customer): strictly see their own submitted requests
+          visibleData = visibleData.filter(r => r.user_email === myEmail);
         }
 
         if (!visibleData || visibleData.length === 0) {
-          const emptyMsg = (isAdmin || myRole === 'auditor')
+          const emptyMsg = isAdmin 
             ? 'No actionable elevation requests pending review.' 
             : 'You have no active or pending access elevation requests.';
           tbody.innerHTML = `<tr><td colspan="7" style="padding:16px; text-align:center; color:var(--text-dim);">${emptyMsg}</td></tr>`;
@@ -1512,23 +1448,19 @@
 
         tbody.innerHTML = visibleData.map(r => {
           const statusClass = r.status === 'APPROVED' ? 'tag-success' : (r.status === 'PENDING' ? 'tag-sensitive' : 'tag-denied');
-          const isOwn = (r.user_email || '').toLowerCase() === myEmail;
-          const reqRole = (r.requested_role || '').toLowerCase();
-          const canReview = (isAdmin || (myRole === 'auditor' && (reqRole === 'auditor' || reqRole === 'reader'))) && !isOwn;
-
           let actionBtns = '-';
           if (r.status === 'PENDING') {
-            if (canReview) {
+            if (isAdmin) {
               actionBtns = `
                 <div style="display:flex; gap:4px;">
                   <button class="btn btn-primary btn-sm" style="padding:2px 8px; font-size:10px; background:#10b981; font-weight:600;" onclick="approveAccessRequest(${r.id})">Approve</button>
-                  <button class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:10px; color:#f87171;" onclick="rejectAccessRequest(${r.id})">Decline</button>
+                  <button class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:10px; color:#f87171;" onclick="rejectAccessRequest(${r.id})">Reject</button>
                 </div>`;
             } else {
               actionBtns = `<span style="font-size:10.5px; color:var(--text-dim); font-style:italic;">Pending Review</span>`;
             }
           } else if (r.status === 'APPROVED') {
-            if (canReview) {
+            if (isAdmin) {
               actionBtns = `<button class="btn btn-secondary btn-sm" style="padding:3px 8px; font-size:10.5px; color:#ef4444; border-color:rgba(239, 68, 68, 0.4); font-weight:600;" onclick="revokeAccessRequest(${r.id})">Revoke Access</button>`;
             } else {
               actionBtns = `<span class="tag tag-success" style="font-size:9.5px;">Active</span>`;
@@ -1536,16 +1468,15 @@
           } else if (r.status === 'REVOKED') {
             actionBtns = `<span class="tag tag-denied" style="font-size:9.5px;">Revoked</span>`;
           } else if (r.status === 'REJECTED') {
-            actionBtns = `<span class="tag tag-denied" style="font-size:9.5px;">Declined</span>`;
+            actionBtns = `<span class="tag tag-denied" style="font-size:9.5px;">Rejected</span>`;
           }
 
           const expiresStr = r.expires_at ? formatIST(r.expires_at) : (r.duration_hours + 'h requested');
-          const tableDisplay = r.requested_table && r.requested_table !== '*' ? ` (${escapeHtml(r.requested_table)})` : '';
           return `
             <tr>
               <td class="mono">#${r.id}</td>
               <td class="mono" style="font-size:11px;">${escapeHtml(r.user_email)}</td>
-              <td><span class="role-badge role-${r.requested_role}">${r.requested_role}</span>${tableDisplay}</td>
+              <td><span class="role-badge role-${r.requested_role}">${r.requested_role}</span></td>
               <td style="font-size:11px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(r.reason)}</td>
               <td><span class="tag ${statusClass}">${r.status}</span></td>
               <td class="mono" style="font-size:10.5px; white-space:nowrap;">${expiresStr}</td>
@@ -1554,17 +1485,13 @@
           `;
         }).join('');
       } catch (e) {
-        if (tbody) {
-          tbody.innerHTML = `<tr><td colspan="7" style="padding:16px; color:#f87171;">Error loading approvals: ${escapeHtml(e.message)}</td></tr>`;
-        }
+        tbody.innerHTML = `<tr><td colspan="7" style="padding:16px; color:#f87171;">Error loading approvals: ${escapeHtml(e.message)}</td></tr>`;
       }
     }
 
     async function submitAccessRequest() {
       const email = document.getElementById('req-user-email').value.trim();
       const role = document.getElementById('req-role-select').value;
-      const tableEl = document.getElementById('req-table-select');
-      const table = tableEl ? tableEl.value : '*';
       const duration = parseInt(document.getElementById('req-duration-select').value) || 24;
       const reason = document.getElementById('req-reason-input').value.trim();
       const errBox = document.getElementById('req-error-msg');
@@ -1592,13 +1519,13 @@
         const resp = await fetch(API + '/api/approvals/request', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user_email: email, requested_role: role, requested_table: table, duration_hours: duration, reason: reason })
+          body: JSON.stringify({ user_email: email, requested_role: role, duration_hours: duration, reason })
         });
         if (!resp.ok) {
           const err = await resp.json();
           throw new Error(err.detail || 'Failed to submit request');
         }
-        alert(`Access request submitted successfully for ${email} (Role: ${role}, Resource: ${table}, Duration: ${duration}h).`);
+        alert(`Access request submitted successfully for ${email} (Role: ${role}, Duration: ${duration}h).`);
         loadApprovals();
         loadAlerts();
         loadStats();
@@ -1641,7 +1568,6 @@
         });
         const res = await resp.json();
         if (!resp.ok) throw new Error(res.detail || 'Rejection failed');
-        alert(res.message || 'Access request declined.');
         loadApprovals();
         loadAlerts();
         loadStats();
@@ -1671,9 +1597,9 @@
 
     async function loadAlerts() {
       const tbody = document.getElementById('alerts-tbody');
+      if (!tbody) return;
       try {
         const resp = await fetch(API + '/api/alerts/recent');
-        if (!resp.ok) throw new Error(`Alert request failed (${resp.status})`);
         let alerts = await resp.json();
         // Filter out legacy reader/writer/bob/sarah
         alerts = (alerts || []).filter(a => {
@@ -1682,22 +1608,6 @@
           return !u.includes('bob') && !u.includes('sarah') && r !== 'reader' && r !== 'writer';
         });
 
-        const newAlerts = [];
-        alerts.forEach(a => {
-          const alertKey = `${a.id ?? `${a.timestamp}:${a.user}`}:${a.anomaly_name || 'Security anomaly'}`;
-          if (hasLoadedAlerts && !loadedAlertKeys.has(alertKey)) newAlerts.push(a);
-          loadedAlertKeys.add(alertKey);
-        });
-        if (newAlerts.length > 0 && currentAuth && currentAuth.role !== 'customer') {
-          const latestName = newAlerts[0].anomaly_name || 'Security anomaly';
-          const message = newAlerts.length === 1
-            ? `Security alert: ${latestName}. Open Security Center for details.`
-            : `${newAlerts.length} new security alerts. Open Security Center for details.`;
-          showToast(message, 'error');
-        }
-        hasLoadedAlerts = true;
-
-        if (!tbody) return;
         if (alerts.length === 0) {
           tbody.innerHTML = '<tr><td colspan="6" style="padding: 24px; text-align: center; color: var(--text-dim);">No security anomalies detected. System operating within normal behavioral baseline.</td></tr>';
           return;
@@ -1709,8 +1619,9 @@
           const userStr = a.user || 'unknown';
           const roleStr = a.role || '-';
 
-          const ledgerLink = a.immudb_log_id 
-            ? `<a href="#" onclick="viewSpecificLog(${a.immudb_log_id}); return false;" class="mono" style="color: #60a5fa; font-weight: 600; text-decoration: none; border-bottom: 1px dashed #60a5fa;" title="View record in Audit Ledger">#${a.immudb_log_id}</a>` 
+          const logIdVal = a.log_id || a.ledger_log_id || a.immudb_log_id;
+          const ledgerLink = logIdVal 
+            ? `<a href="#" onclick="viewSpecificLog(${logIdVal}); return false;" class="mono" style="color: #60a5fa; font-weight: 600; text-decoration: none; border-bottom: 1px dashed #60a5fa;" title="View record in Audit Ledger">#${logIdVal}</a>` 
             : '<span style="color: var(--text-dim);">-</span>';
 
           return `
