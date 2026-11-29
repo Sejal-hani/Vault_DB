@@ -1443,54 +1443,42 @@
       if (!panel || !countEl || !listEl) return;
 
       const isAdmin = currentAuth && currentAuth.role === 'admin';
-      const myEmail = currentAuth ? currentAuth.email : '';
 
-      if (isAdmin) {
-        const pending = (data || []).filter(r => r.status === 'PENDING');
-        countEl.innerText = pending.length;
-        if (pending.length > 0) {
-          panel.style.display = 'block';
-          listEl.innerHTML = pending.map(r => `
-            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 6px; padding: 6px 8px; font-size: 11px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
-                <span class="mono" style="color:var(--text); font-weight:600; font-size:10.5px;">${escapeHtml(r.user_email)}</span>
-                <span class="role-badge role-${r.requested_role}" style="font-size:9px; padding:1px 4px;">${r.requested_role}</span>
+      // Requesters/non-admins should not see the notification card at all
+      if (!isAdmin) {
+        panel.style.display = 'none';
+        return;
+      }
+
+      const pending = (data || []).filter(r => r.status === 'PENDING');
+      countEl.innerText = pending.length;
+
+      if (pending.length > 0) {
+        panel.style.display = 'block';
+        listEl.innerHTML = pending.map(r => {
+          const rawName = (r.user_email || '').split('@')[0] || r.user_email || 'User';
+          const duration = r.duration_hours ? `${r.duration_hours}h` : '24h';
+          return `
+            <div style="background: #18181b; border: 1px solid rgba(255,255,255,0.06); border-left: 3px solid #f59e0b; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-weight: 700; color: #ffffff; font-size: 13px;">${escapeHtml(rawName)}</span>
+                <span style="background: #27272a; color: #a1a1aa; padding: 2px 6px; border-radius: 4px; font-size: 10.5px; font-family: var(--font-mono); font-weight: 600;">${duration}</span>
               </div>
-              <div style="color:var(--text-dim); font-size:10px; margin-bottom:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(r.reason)}">${escapeHtml(r.reason)}</div>
-              <div style="display:flex; gap:4px; justify-content:flex-end;">
-                <button class="btn btn-primary btn-sm" style="padding:1px 6px; font-size:9.5px; background:#10b981;" onclick="approveAccessRequest(${r.id})">Approve</button>
-                <button class="btn btn-secondary btn-sm" style="padding:1px 6px; font-size:9.5px; color:#f87171;" onclick="rejectAccessRequest(${r.id})">Reject</button>
+              <div style="color: #9ca3af; font-size: 11.5px; line-height: 1.4;">
+                Requested access as <span style="background: #172554; color: #60a5fa; border: 1px solid rgba(96, 165, 250, 0.3); padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; font-family: var(--font-mono);">${escapeHtml(r.requested_role)}</span>
+              </div>
+              <div style="background: #111113; border: 1px solid rgba(255,255,255,0.04); border-radius: 6px; padding: 8px 10px; color: #a1a1aa; font-size: 11.5px; font-style: italic; line-height: 1.4;">
+                "${escapeHtml(r.reason || 'No justification provided')}"
+              </div>
+              <div style="display: flex; gap: 8px; margin-top: 2px;">
+                <button class="btn" style="flex: 1; background: #10b981; color: #ffffff; border: none; border-radius: 6px; padding: 6px 0; font-size: 12px; font-weight: 700; cursor: pointer; text-align: center; transition: background 0.15s;" onmouseover="this.style.background='#059669'" onmouseout="this.style.background='#10b981'" onclick="approveAccessRequest(${r.id})">Approve</button>
+                <button class="btn" style="flex: 1; background: #271c1f; color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 6px; padding: 6px 0; font-size: 12px; font-weight: 700; cursor: pointer; text-align: center; transition: all 0.15s;" onmouseover="this.style.background='rgba(239, 68, 68, 0.2)'" onmouseout="this.style.background='#271c1f'" onclick="rejectAccessRequest(${r.id})">Decline</button>
               </div>
             </div>
-          `).join('');
-        } else {
-          panel.style.display = 'none';
-        }
+          `;
+        }).join('');
       } else {
-        const myRequests = (data || []).filter(r => r.user_email === myEmail);
-        const activeOrPending = myRequests.filter(r => r.status === 'PENDING' || r.status === 'APPROVED');
-        countEl.innerText = activeOrPending.length;
-        if (activeOrPending.length > 0) {
-          panel.style.display = 'block';
-          listEl.innerHTML = activeOrPending.map(r => {
-            const isApproved = r.status === 'APPROVED';
-            const badgeColor = isApproved ? '#10b981' : '#f59e0b';
-            const bgBorder = isApproved ? 'rgba(16, 185, 129, 0.3)' : 'rgba(245, 158, 11, 0.3)';
-            return `
-              <div style="background: rgba(255,255,255,0.03); border: 1px solid ${bgBorder}; border-radius: 6px; padding: 6px 8px; font-size: 11px;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <span class="role-badge role-${r.requested_role}" style="font-size:9.5px;">${r.requested_role}</span>
-                  <span style="font-size:10px; font-weight:700; color:${badgeColor};">${r.status}</span>
-                </div>
-                <div style="color:var(--text-dim); font-size:10px; margin-top:3px;">
-                  ${isApproved ? 'Active elevation grant' : 'Awaiting admin review'}
-                </div>
-              </div>
-            `;
-          }).join('');
-        } else {
-          panel.style.display = 'none';
-        }
+        panel.style.display = 'none';
       }
     }
 

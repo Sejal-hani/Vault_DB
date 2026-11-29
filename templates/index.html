@@ -60,18 +60,12 @@
     </nav>
 
     <!-- Leftmost Incoming Requests & Notifications Panel -->
-    <div id="sidebar-notifs-panel" style="margin: 12px 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #141417; flex-shrink: 0; display: none;">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-        <div style="display: flex; align-items: center; gap: 6px;">
-          <span id="notif-pulse-dot" style="position: relative; display: flex; height: 8px; width: 8px;">
-            <span style="animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite; position: absolute; display: inline-flex; height: 100%; width: 100%; border-radius: 50%; background-color: #f59e0b; opacity: 0.75;"></span>
-            <span style="position: relative; display: inline-flex; border-radius: 50%; height: 8px; width: 8px; background-color: #f59e0b;"></span>
-          </span>
-          <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text);">Pending Requests</span>
-        </div>
-        <span id="sidebar-notif-count" style="background: rgba(245, 158, 11, 0.2); color: #f59e0b; padding: 1px 7px; border-radius: 10px; font-size: 10px; font-family: var(--font-mono); font-weight: 700;">0</span>
+    <div id="sidebar-notifs-panel" style="margin: 12px 8px; padding: 10px 8px; border: 1px solid var(--border); border-radius: 8px; background: #111113; flex-shrink: 0; display: none;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 0 4px;">
+        <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #ffffff;">NOTIFICATIONS</span>
+        <span id="sidebar-notif-count" style="background: #272115; color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); padding: 1px 8px; border-radius: 12px; font-size: 10.5px; font-family: var(--font-mono); font-weight: 700;">0</span>
       </div>
-      <div id="sidebar-notifs-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto;">
+      <div id="sidebar-notifs-list" style="display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto;">
       </div>
     </div>
   </aside>
