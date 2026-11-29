@@ -16,7 +16,7 @@ import psycopg
 from config.settings import settings
 from src.vault_db.auth.security import hash_password
 from src.vault_db.core.crypto import encrypt_field
-from src.vault_db.storage.immudb_vault import ImmudbVault
+
 
 DEMO_USERS = [
     {
@@ -75,22 +75,6 @@ DEMO_USERS = [
         "password": "CustomerPass123!",
         "api_key": "vlt_key_sarah_cust_5678",
     },
-    {
-        "email": "sarah.writer@bank.com",
-        "full_name": "Sarah Writer",
-        "role": "writer",
-        "department": "Loan Operations",
-        "password": "WriterPass123!",
-        "api_key": "vlt_key_writer_11223344",
-    },
-    {
-        "email": "bob.reader@bank.com",
-        "full_name": "Bob Reader",
-        "role": "reader",
-        "department": "Compliance Review",
-        "password": "ReaderPass123!",
-        "api_key": "vlt_key_reader_55667788",
-    },
 ]
 
 ACCOUNTS = [
@@ -122,19 +106,6 @@ def init_postgres():
         schema_sql = f.read()
 
     try:
-        # Ensure database and user exist
-        admin_base_conninfo = f"host={settings.POSTGRES_HOST} port={settings.POSTGRES_PORT} dbname=postgres user={settings.POSTGRES_ADMIN_USER} password={settings.POSTGRES_ADMIN_PASSWORD}"
-        with psycopg.connect(admin_base_conninfo, autocommit=True) as conn:
-            with conn.cursor() as cur:
-                cur.execute(f"SELECT 1 FROM pg_database WHERE datname = '{settings.POSTGRES_DB}';")
-                if not cur.fetchone():
-                    cur.execute(f"CREATE DATABASE {settings.POSTGRES_DB};")
-                cur.execute(f"SELECT 1 FROM pg_roles WHERE rolname = '{settings.POSTGRES_USER}';")
-                if not cur.fetchone():
-                    cur.execute(f"CREATE USER {settings.POSTGRES_USER} WITH PASSWORD '{settings.POSTGRES_PASSWORD}' SUPERUSER;")
-                else:
-                    cur.execute(f"ALTER USER {settings.POSTGRES_USER} WITH PASSWORD '{settings.POSTGRES_PASSWORD}' SUPERUSER;")
-
         with psycopg.connect(settings.postgres_admin_conninfo, autocommit=True) as conn:
             with conn.cursor() as cur:
                 # 1. Apply schema and triggers
@@ -155,22 +126,42 @@ def init_postgres():
                     """, (u["email"], u["full_name"], u["role"], u["department"], h, u["api_key"]))
 
                 # 3. Seed Accounts (With foreign key user_id and AES-256-GCM encrypted SSN at rest)
-                cur.execute("SELECT id, email FROM app_data.users WHERE email IN ('alice@bank.com', 'john.customer@bank.com', 'sarah.customer@bank.com');")
-                user_rows = {row[1]: row[0] for row in cur.fetchall()}
-                alice_user_id = user_rows.get("alice@bank.com")
-                john_user_id = user_rows.get("john.customer@bank.com")
-                sarah_user_id = user_rows.get("sarah.customer@bank.com")
+                name_to_email = {
+                    "Alice Smith": "alice@bank.com",
+                    "Robert Ross": "bob.ross@gmail.com",
+                    "TechCorp Global Escrow": "carlos.m@techcorp.io",
+                    "Nexus Foundation Reserve": "elena.rostova@nexus.org",
+                    "Apex Capital Liquidity": "frank.miller@apex.co",
+                    "Franklin & Partners LLC": "diana.prince@wayne.com",
+                    "Grace Hopper Endowment": "grace.hopper@mit.edu",
+                    "David Kim Client Trust": "david.invest@bank.com",
+                    "Priya Patel Brokerage": "priya.patel@bank.com",
+                    "John Doe": "john.customer@bank.com",
+                    "Sarah Connor": "sarah.customer@bank.com",
+                }
+
+                # Ensure customer user identities exist for all accounts
+                for acc in ACCOUNTS:
+                    aid, acc_num, name, acc_type, raw_ssn, balance = acc
+                    target_email = name_to_email.get(name)
+                    if not target_email:
+                        import re
+                        slug = re.sub(r'[^a-z0-9]+', '.', name.lower()).strip('.')
+                        target_email = f"{slug}@client.bank.com"
+                        name_to_email[name] = target_email
+                    cur.execute("""
+                        INSERT INTO app_data.users (email, full_name, role, department, status, password_hash, api_key)
+                        VALUES (%s, %s, 'customer', 'Retail Banking', 'active', %s, %s)
+                        ON CONFLICT (email) DO NOTHING;
+                    """, (target_email, name, hash_password("CustomerPass123!"), f"vlt_key_{acc_num.lower()}"))
+
+                cur.execute("SELECT lower(email), id FROM app_data.users;")
+                email_to_uid = {row[0]: row[1] for row in cur.fetchall()}
 
                 for acc in ACCOUNTS:
                     aid, acc_num, name, acc_type, raw_ssn, balance = acc
-                    if name == "Alice Smith":
-                        uid = alice_user_id
-                    elif name == "John Doe":
-                        uid = john_user_id
-                    elif name == "Sarah Connor":
-                        uid = sarah_user_id
-                    else:
-                        uid = None
+                    target_email = name_to_email.get(name, "alice@bank.com").lower()
+                    uid = email_to_uid.get(target_email) or email_to_uid.get("alice@bank.com")
                     enc_ssn = encrypt_field(raw_ssn)
                     cur.execute("""
                         INSERT INTO app_data.accounts (id, user_id, account_number, name, account_type, ssn, balance)
@@ -187,14 +178,13 @@ def init_postgres():
                 # 4. Seed Initial Transactions
                 merchants = ["Federal Reserve Wire", "SWIFT Clearinghouse", "JPMorgan Settlement", "Euroclear Settlement"]
                 tx_types = ["TRANSFER", "WIRE", "DEPOSIT", "PAYROLL"]
-                account_ids = [acc[0] for acc in ACCOUNTS]
                 base_time = datetime.now(timezone.utc) - timedelta(days=7)
                 for i in range(1, 25):
                     cur.execute("""
                         INSERT INTO app_data.transactions (id, account_id, transaction_type, amount, merchant, status, created_at)
                         VALUES (%s, %s, %s, %s, %s, 'completed', %s)
                         ON CONFLICT (id) DO NOTHING;
-                    """, (i, random.choice(account_ids), random.choice(tx_types), round(random.uniform(500.0, 50000.0), 2), random.choice(merchants), base_time + timedelta(hours=i * 6)))
+                    """, (i, random.randint(1, len(ACCOUNTS)), random.choice(tx_types), round(random.uniform(500.0, 50000.0), 2), random.choice(merchants), base_time + timedelta(hours=i * 6)))
                 cur.execute("SELECT setval(pg_get_serial_sequence('app_data.transactions', 'id'), COALESCE(max(id), 1)) FROM app_data.transactions;")
 
         print("[+] PostgreSQL schemas, triggers, and seed data initialized successfully.")
@@ -205,15 +195,17 @@ def init_postgres():
 
 
 def init_immudb():
-    print(f"[*] Connecting to immudb at {settings.immudb_address}...")
+    backend = getattr(settings, "STORAGE_BACKEND", "auto").lower()
+    print(f"[*] Checking immutable ledger backend (mode: {backend})...")
+    from src.vault_db.core.engine import VaultEngine
     try:
-        immudb = ImmudbVault()
-        state = immudb.get_ledger_state()
-        print(f"[+] immudb ledger active (Database: {state['database']}, Current Tx: #{state['tx_id']})")
-        immudb.close()
+        vault = VaultEngine._create_immutable_vault()
+        state = vault.get_ledger_state()
+        print(f"[+] Cryptographic ledger active (Engine: {state.get('database', 'ledger')}, Current Tx: #{state.get('tx_id', 0)}, Root: {str(state.get('root_hash', ''))[:16]}...)")
+        vault.close()
         return True
     except Exception as e:
-        print(f"[-] immudb connection failed: {e}")
+        print(f"[-] Ledger initialization notice: {e}")
         return False
 
 
