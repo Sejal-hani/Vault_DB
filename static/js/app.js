@@ -1420,8 +1420,9 @@
     // Initialize
     const savedPersona = sessionStorage.getItem('vault_persona') || 'admin';
     switchPersona(savedPersona).then(() => {
-      // Restore active view across browser reloads
-      const savedViewId = localStorage.getItem('vaultdb_active_view');
+      // Restore active view across browser reloads or via ?view= URL query param
+      const urlParams = new URLSearchParams(window.location.search);
+      const savedViewId = urlParams.get('view') || localStorage.getItem('vaultdb_active_view');
       if (savedViewId && savedViewId !== 'view-console') {
         const navId = savedViewId.replace('view-', 'nav-item-');
         const navEl = document.getElementById(navId);
