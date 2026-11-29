@@ -136,27 +136,36 @@ class PostgresStorage:
             logger.error(f"Error updating user credentials for {email}: {e}")
 
     def execute_query(
-        self, query: str, params: Optional[Tuple[Any, ...]] = None
+        self, query: str, params: Optional[Tuple[Any, ...]] = None, read_only: bool = False
     ) -> Tuple[List[Any], List[str], int]:
         """
         Executes business query on PostgreSQL.
+        If read_only is True, sets transaction to read-only at the engine level to prevent any mutations.
         Returns: (results_list, column_names_list, rows_affected)
         """
         if not self._pool:
             raise RuntimeError("PostgreSQL ConnectionPool is not available.")
 
         with self._pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query, params)
-                columns: List[str] = []
-                results: List[Any] = []
-                if cur.description is not None:
-                    columns = [desc[0] for desc in cur.description]
-                    results = cur.fetchall()
-                    rows_affected = len(results)
-                else:
-                    rows_affected = cur.rowcount if cur.rowcount != -1 else 0
-                return results, columns, rows_affected
+            orig_read_only = conn.read_only
+            try:
+                if read_only:
+                    conn.read_only = True
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(query, params)
+                        columns: List[str] = []
+                        results: List[Any] = []
+                        if cur.description is not None:
+                            columns = [desc[0] for desc in cur.description]
+                            results = cur.fetchall()
+                            rows_affected = len(results)
+                        else:
+                            rows_affected = cur.rowcount if cur.rowcount != -1 else 0
+                        return results, columns, rows_affected
+            finally:
+                if read_only:
+                    conn.read_only = orig_read_only
 
     def write_audit_log(
         self,
@@ -171,6 +180,7 @@ class PostgresStorage:
         immudb_tx_hash: Optional[str] = None,
         is_sensitive: bool = False,
         rows_affected: int = 0,
+        **kwargs,
     ) -> Optional[int]:
         """Writes audit entry to PostgreSQL vault_audit.audit_logs for relational redundancy."""
         if not self._pool:
@@ -179,20 +189,20 @@ class PostgresStorage:
         if immudb_log_id:
             sql = """
                 INSERT INTO vault_audit.audit_logs 
-                (log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (log_id) DO NOTHING
                 RETURNING log_id;
             """
-            params = (immudb_log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
+            params = (immudb_log_id, app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
         else:
             sql = """
                 INSERT INTO vault_audit.audit_logs 
-                (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING log_id;
             """
-            params = (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive, rows_affected)
+            params = (app_user, user_role, action, target_table, query_text, execution_status, immudb_tx_id, immudb_tx_hash, is_sensitive)
 
         try:
             with self._pool.connection() as conn:
@@ -204,21 +214,44 @@ class PostgresStorage:
             logger.warning(f"Failed writing audit log to PostgreSQL: {e}")
             return None
 
-    def get_audit_logs(self, limit: int = 20) -> List[dict]:
-        """Fetches latest audit logs from PostgreSQL table."""
+    def get_audit_logs(
+        self,
+        limit: int = 20,
+        status: Optional[str] = None,
+        user: Optional[str] = None,
+        table: Optional[str] = None,
+    ) -> List[dict]:
+        """Fetches latest audit logs from PostgreSQL table with optional indexed filtering."""
         if not self._pool:
             return []
 
-        sql = """
-            SELECT log_id, logged_at, app_user, user_role, action, target_table, execution_status, query_text, is_sensitive, immudb_tx_id, immudb_tx_hash, rows_affected
+        conditions = ["action NOT LIKE 'AUTH:%%'", "execution_status != 'ERROR'", "target_table != 'u'"]
+        params: List[Any] = []
+        if status == "SENSITIVE":
+            conditions.append("is_sensitive = TRUE")
+        elif status:
+            conditions.append("execution_status = %s")
+            params.append(status)
+        if user:
+            conditions.append("app_user = %s")
+            params.append(user)
+        if table:
+            conditions.append("target_table ILIKE %s")
+            params.append(f"%{table}%")
+
+        where_clause = f"WHERE {' AND '.join(conditions)}"
+        sql = f"""
+            SELECT log_id, logged_at, app_user, user_role, action, target_table, execution_status, query_text, is_sensitive, immudb_tx_id, immudb_tx_hash
             FROM vault_audit.audit_logs
+            {where_clause}
             ORDER BY log_id DESC
             LIMIT %s;
         """
+        params.append(limit)
         try:
             with self._pool.connection() as conn:
                 with conn.cursor() as cur:
-                    cur.execute(sql, (limit,))
+                    cur.execute(sql, tuple(params))
                     rows = cur.fetchall()
                     logs = []
                     for r in rows:
@@ -234,7 +267,6 @@ class PostgresStorage:
                             "is_sensitive": bool(r[8]) if len(r) > 8 and r[8] is not None else False,
                             "immudb_tx_id": r[9] if len(r) > 9 else None,
                             "immudb_tx_hash": r[10] if len(r) > 10 else None,
-                            "rows_affected": r[11] if len(r) > 11 else 0,
                         })
                     return logs
         except Exception as e:

@@ -713,9 +713,14 @@ async def inspect_table_data(
     query = f'SELECT * FROM "{schema_name}"."{clean_name}" {order_clause} LIMIT {limit} OFFSET {calc_offset};'
     rows, columns, _ = eng.postgres.execute_query(query)
 
-    # Strip hidden authentication secrets (password_hash, api_key) and display-hidden columns (status on users)
-    extra_hidden = {"status"} if clean_name == "users" else None
-    columns, rows = strip_hidden_columns(columns, rows, extra_hidden=extra_hidden)
+    # Strip hidden authentication secrets (password_hash, api_key) and display-hidden columns (status on users, error_message and rows_affected on audit_logs)
+    extra_hidden = set()
+    if clean_name == "users":
+        extra_hidden.add("status")
+    if clean_name == "audit_logs":
+        extra_hidden.add("error_message")
+        extra_hidden.add("rows_affected")
+    columns, rows = strip_hidden_columns(columns, rows, extra_hidden=extra_hidden if extra_hidden else None)
 
     ssn_indices = [i for i, col in enumerate(columns) if "ssn" in col.lower()]
 
