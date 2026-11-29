@@ -39,10 +39,19 @@ def mask_ssn(val: Any) -> str:
     """
     Decrypts AES-256-GCM ciphertext if encrypted at rest, then dynamically masks
     the Social Security Number to the standard '***-**-1234' redacted format.
+    Guarantees raw ciphertexts (enc:gcm:...) are never leaked to non-admin roles.
     """
+    if val is None:
+        return None
     plain = decrypt_field(val)
     s = str(plain).strip()
-    if len(s) >= 4:
+    if s.startswith("enc:gcm:") or not s:
+        return "***-**-****"
+    # Extract trailing digits if present
+    digits = re.sub(r'\D', '', s)
+    if len(digits) >= 4:
+        return f"***-**-{digits[-4:]}"
+    elif len(s) >= 4:
         return f"***-**-{s[-4:]}"
     return "***-**-****"
 

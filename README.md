@@ -9,14 +9,15 @@
 [![immudb](https://img.shields.io/badge/immudb-Pluggable%20Enterprise%20Adapter-green?logo=database)](https://immudb.io/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Test%20Suite-176%20Passed-success)](tests/)
+[![Tests](https://img.shields.io/badge/Test%20Suite-177%20Passed-success)](tests/)
 [![Compliance](https://img.shields.io/badge/Compliance-GDPR%20|%20HIPAA%20|%20PCI--DSS-orange)](#11-regulatory-compliance-mapping)
+[![Release](https://img.shields.io/badge/Release-vaultdb--new-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
 
 ---
 
-### CSE3103 Applied Databases & Systems Thinking (Development Track) Official Submission:
-* **Tagged Release for Grading**: [v1.0-report](https://github.com/Sejal-hani/Vault_DB/releases/tag/v1.0-report) / [v1.1-report](https://github.com/Sejal-hani/Vault_DB/releases/tag/v1.1-report) / [vaultdb-main](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main) / [vaultdb-new](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
-* **High-Volume Benchmark & Architectural Evaluation**: VaultDB achieves zero-trust database security, dynamic in-flight PII masking, and cryptographic Merkle tree audit immutability under high-volume enterprise banking traffic (1,000 queries benchmarked with live Merkle consistency proofs, alongside an architectural capability evaluation against pgAudit). [View Benchmark Report](benchmarks/BENCHMARK_REPORT.md)
+### Official Submission Tags
+* **Main Branch (VaultDB with immudb Ledger)**: [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)
+* **New Branch (VaultDB with Custom Merkle Tree)**: [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
 
 ---
 
