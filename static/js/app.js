@@ -1188,7 +1188,16 @@
       document.getElementById('proofModal').style.display = 'none';
     }
 
-    async function loadTableMetadata() {
+    let cachedTableList = null;
+
+    async function loadTableMetadata(forceRefresh = false) {
+      // Fire table data fetch immediately in parallel so the active table renders without waiting
+      exploreTableData(currentTable, currentPage, currentPageSize);
+
+      if (cachedTableList && !forceRefresh) {
+        return;
+      }
+
       try {
         const resp = await fetch(`${API}/api/tables`, { headers: getAuthHeaders() });
         if (!resp.ok) {
@@ -1197,16 +1206,18 @@
           return;
         }
         const tables = await resp.json();
+        cachedTableList = tables;
         const chipsContainer = document.getElementById('table-chips');
-        chipsContainer.innerHTML = tables.map(t => `
-          <button class="chip-btn ${t.name === currentTable ? 'active' : ''}" onclick="switchTable('${t.name}', this)">
-            ${t.name} <span style="font-size:10.5px; color:var(--text-dim);">(${t.row_count.toLocaleString()})</span>
-          </button>
-        `).join('');
+        if (chipsContainer) {
+          chipsContainer.innerHTML = tables.map(t => `
+            <button class="chip-btn ${t.name === currentTable ? 'active' : ''}" onclick="switchTable('${t.name}', this)">
+              ${t.name} <span style="font-size:10.5px; color:var(--text-dim);">(${t.row_count.toLocaleString()})</span>
+            </button>
+          `).join('');
+        }
       } catch(e) {
         console.error("Failed loading table metadata:", e);
       }
-      exploreTableData(currentTable, currentPage, currentPageSize);
     }
 
     async function exploreTableData(tableName, page, limit) {

@@ -639,6 +639,10 @@ async def export_pdf_report(
     )
 
 
+_SCHEMA_TABLES_CACHE = {"time": 0.0, "data": []}
+_TABLE_RESOLVE_CACHE = {}
+
+
 @router.get("/tables")
 async def list_schema_tables(
     current_user: AuthenticatedUser = Depends(get_current_user),
@@ -650,6 +654,10 @@ async def list_schema_tables(
     """
     if current_user.role == "customer":
         raise HTTPException(status_code=403, detail="Customers are not permitted to inspect database schemas.")
+
+    now = datetime.now(timezone.utc).timestamp()
+    if _SCHEMA_TABLES_CACHE["data"] and (now - _SCHEMA_TABLES_CACHE["time"]) < 15.0:
+        return _SCHEMA_TABLES_CACHE["data"]
 
     eng = get_engine()
     results = []
@@ -676,6 +684,8 @@ async def list_schema_tables(
                 "schema": t_schema,
                 "row_count": row_count,
             })
+        _SCHEMA_TABLES_CACHE["time"] = now
+        _SCHEMA_TABLES_CACHE["data"] = results
     except Exception as e:
         logger.error(f"Error dynamically listing schema tables: {e}")
         for t in ["accounts", "transactions", "users"]:
@@ -703,22 +713,34 @@ async def inspect_table_data(
     clean_name = table_name.lower().strip()
     eng = get_engine()
 
-    schema_query = """
-        SELECT table_schema FROM information_schema.tables 
-        WHERE LOWER(table_name) = %s 
-          AND table_schema NOT IN ('pg_catalog', 'information_schema')
-        ORDER BY CASE WHEN table_schema = 'app_data' THEN 0 ELSE 1 END
-        LIMIT 1;
-    """
-    try:
-        res, _, _ = eng.postgres.execute_query(schema_query, (clean_name,))
-        if not res:
-            raise HTTPException(status_code=400, detail=f"Table '{table_name}' is not an accessible business table.")
-        schema_name = res[0][0]
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Database inspection error: {e}")
+    if clean_name in _TABLE_RESOLVE_CACHE:
+        schema_name, order_clause = _TABLE_RESOLVE_CACHE[clean_name]
+    else:
+        schema_query = """
+            SELECT table_schema FROM information_schema.tables 
+            WHERE LOWER(table_name) = %s 
+              AND table_schema NOT IN ('pg_catalog', 'information_schema')
+            ORDER BY CASE WHEN table_schema = 'app_data' THEN 0 ELSE 1 END
+            LIMIT 1;
+        """
+        try:
+            res, _, _ = eng.postgres.execute_query(schema_query, (clean_name,))
+            if not res:
+                raise HTTPException(status_code=400, detail=f"Table '{table_name}' is not an accessible business table.")
+            schema_name = res[0][0]
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Database inspection error: {e}")
+
+        # Determine deterministic ordering column (prefer 'id' if present, otherwise first column)
+        col_check_sql = """
+            SELECT column_name FROM information_schema.columns 
+            WHERE table_schema = %s AND table_name = %s AND column_name = 'id';
+        """
+        col_check_res, _, _ = eng.postgres.execute_query(col_check_sql, (schema_name, clean_name))
+        order_clause = "ORDER BY id ASC" if col_check_res else "ORDER BY 1 ASC"
+        _TABLE_RESOLVE_CACHE[clean_name] = (schema_name, order_clause)
 
     # Determine pagination offset and current page
     if page is not None:
@@ -739,14 +761,6 @@ async def inspect_table_data(
         total_count = 0
 
     total_pages = max(1, math.ceil(total_count / limit)) if total_count > 0 else 1
-
-    # Determine deterministic ordering column (prefer 'id' if present, otherwise first column)
-    col_check_sql = """
-        SELECT column_name FROM information_schema.columns 
-        WHERE table_schema = %s AND table_name = %s AND column_name = 'id';
-    """
-    col_check_res, _, _ = eng.postgres.execute_query(col_check_sql, (schema_name, clean_name))
-    order_clause = "ORDER BY id ASC" if col_check_res else "ORDER BY 1 ASC"
 
     query = f'SELECT * FROM "{schema_name}"."{clean_name}" {order_clause} LIMIT {limit} OFFSET {calc_offset};'
     rows, columns, _ = eng.postgres.execute_query(query)
