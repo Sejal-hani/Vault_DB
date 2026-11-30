@@ -225,7 +225,9 @@ class PostgresStorage:
         if not self._pool:
             return []
 
-        conditions = ["action NOT LIKE 'AUTH:%%'", "execution_status != 'ERROR'", "target_table != 'u'"]
+        conditions = ["action NOT LIKE 'AUTH:%%'", "target_table != 'u'"]
+        if status != "ERROR":
+            conditions.append("execution_status != 'ERROR'")
         params: List[Any] = []
         if status == "SENSITIVE":
             conditions.append("is_sensitive = TRUE")

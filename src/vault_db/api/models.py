@@ -67,16 +67,21 @@ class ExecuteQueryResponse(BaseModel):
 class AuditLogEntry(BaseModel):
     id: int
     time: Optional[str] = None
+    timestamp: Optional[str] = None
     user: Optional[str] = None
     role: Optional[str] = None
     action: Optional[str] = None
     table: Optional[str] = None
+    table_accessed: Optional[str] = None
     status: Optional[str] = None
+    result: Optional[str] = None
+    database: Optional[str] = None
     query: Optional[str] = None
     is_sensitive: bool = False
     immudb_tx_id: Optional[int] = None
     tx_id: Optional[int] = None
     ledger_tx_id: Optional[int] = None
+    signature: Optional[str] = None
     is_anomaly: bool = False
     anomalies: Optional[List[str]] = None
 
@@ -97,6 +102,8 @@ class VerifyLogResponse(BaseModel):
     database_tampered: bool = False
     ledger_integrity: bool = True
     mirror_match: bool = True
+    signature_valid: Optional[bool] = None
+    signature: Optional[str] = None
     diffs: Optional[List[FieldDiff]] = None
     mismatches: Optional[List[str]] = None
     current_root_hash: Optional[str] = None

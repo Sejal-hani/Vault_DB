@@ -162,3 +162,58 @@ def test_merkle_vault_state_recovery():
 
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def test_cryptographic_signature_and_canonical_fields():
+    """
+    Validates:
+    1. Cryptographic HMAC-SHA256 signature generation and non-repudiation.
+    2. Canonical specification log entry fields: timestamp, user, query, result, database, table_accessed.
+    """
+    temp_dir = tempfile.mkdtemp()
+    try:
+        vault = MerkleVault(data_dir=temp_dir)
+        rec = vault.append_audit_log(
+            app_user="john@company.com",
+            user_role="admin",
+            action="SELECT",
+            target_table="users",
+            query_text="SELECT email FROM users WHERE id = 123",
+            execution_status="SUCCESS",
+            rows_affected=1,
+        )
+
+        assert rec["user"] == "john@company.com"
+        assert rec["query"] == "SELECT email FROM users WHERE id = 123"
+        assert rec["table_accessed"] == "users"
+        assert "row(s) returned" in rec["result"]
+        assert rec["signature"] is not None
+        assert len(rec["signature"]) == 64
+
+        # Verification check
+        proof = vault.verify_audit_log(rec["id"])
+        assert proof["verified"] is True
+        assert proof["tamper_detected"] is False
+        assert proof["signature_valid"] is True
+
+        # Test signature tampering: mutate signature
+        ledger_path = Path(temp_dir) / "audit_ledger.jsonl"
+        with open(ledger_path, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+
+        tampered = json.loads(lines[0])
+        tampered["signature"] = "0" * 64
+        lines[0] = json.dumps(tampered) + "\n"
+
+        with open(ledger_path, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+
+        check_tampered_sig = vault.verify_audit_log(rec["id"])
+        assert check_tampered_sig["tamper_detected"] is True
+        assert check_tampered_sig["verified"] is False
+        assert check_tampered_sig["signature_valid"] is False
+
+        vault.close()
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+

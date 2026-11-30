@@ -294,10 +294,24 @@
               <select id="ledger-user-filter" class="clean-select" onchange="loadAuditLogs()">
                 <option value="">All users</option>
                 <option value="admin@bank.com">admin@bank.com</option>
+                <option value="sarah@company.com">sarah@company.com (Sarah - Writer)</option>
+                <option value="bob@company.com">bob@company.com (Bob - Reader)</option>
+                <option value="john@company.com">john@company.com (John - Admin)</option>
                 <option value="compliance.lead@bank.com">compliance.lead@bank.com</option>
                 <option value="john@bank.com">john@bank.com</option>
                 <option value="alice@bank.com">alice@bank.com</option>
                 <option value="bob@bank.com">bob@bank.com</option>
+              </select>
+
+              <select id="ledger-table-filter" class="clean-select" onchange="loadAuditLogs()">
+                <option value="">All tables</option>
+                <option value="users">users</option>
+                <option value="accounts">accounts</option>
+                <option value="transactions">transactions</option>
+                <option value="audit_logs">audit_logs</option>
+                <option value="customers">customers</option>
+                <option value="orders">orders</option>
+                <option value="reports">reports</option>
               </select>
 
               <select id="ledger-status-filter" class="clean-select" onchange="onStatusFilterChange()">

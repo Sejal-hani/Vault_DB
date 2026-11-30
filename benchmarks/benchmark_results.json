@@ -1,7 +1,7 @@
 {
   "metadata": {
     "benchmark_name": "VaultDB High-Volume Enterprise Workload Benchmark",
-    "timestamp": "2026-11-27T14:44:09Z",
+    "timestamp": "2026-11-30T17:51:53Z",
     "script": "scripts/benchmark_1000_queries.py",
     "active_ledger_engine": "Native Pure-Python Merkle Tree Ledger (RFC 6962)",
     "workload_description": "Mixed enterprise banking queries: authorized reads, transactional writes, customer tenant-scoped RLS queries, RBAC security violations, and sensitive PII queries",
@@ -15,36 +15,36 @@
   },
   "raw_postgresql_baseline": {
     "num_queries": 500,
-    "duration_seconds": 0.84,
-    "throughput_qps": 595.9,
-    "p50_ms": 0.64,
-    "p95_ms": 7.21,
-    "p99_ms": 8.03
+    "duration_seconds": 1.69,
+    "throughput_qps": 296.13,
+    "p50_ms": 1.31,
+    "p95_ms": 12.36,
+    "p99_ms": 18.93
   },
   "vaultdb_middleware_results": {
     "total_queries": 1000,
-    "total_duration_seconds": 45.43,
-    "throughput_qps": 22.01,
+    "total_duration_seconds": 87.49,
+    "throughput_qps": 11.43,
     "latency_percentiles_ms": {
-      "p50_median": 42.44,
-      "p95_tail": 73.62,
-      "p99_tail": 93.6
+      "p50_median": 72.14,
+      "p95_tail": 166.81,
+      "p99_tail": 313.3
     },
     "middleware_overhead_ms": {
-      "p50_overhead": 41.8,
-      "p95_overhead": 66.41
+      "p50_overhead": 70.83,
+      "p95_overhead": 154.45
     },
     "workload_breakdown": {
-      "authorized_queries_success": 632,
-      "blocked_violations_denied": 240,
-      "sensitive_queries_flagged": 117
+      "authorized_queries_success": 621,
+      "blocked_violations_denied": 253,
+      "sensitive_queries_flagged": 126
     },
     "cryptographic_ledger_state": {
       "backend": "Native Pure-Python Merkle Tree Ledger (RFC 6962)",
-      "starting_tx_height": 15326,
-      "final_tx_height": 16326,
+      "starting_tx_height": 18804,
+      "final_tx_height": 19804,
       "total_transactions_committed": 1000,
-      "final_root_hash": "96e2218d64b93ef8df7252c0572ec1cb259199c7e45b0caa54557484bc8c7a07"
+      "final_root_hash": "5c247916853ce3fe59c04056fd29696f44014c115b9f7d0f8bc1118b82521a37"
     },
     "verification": {
       "merkle_proof_valid": true,
@@ -57,7 +57,7 @@
     "evaluation_type": "Empirical and Architectural Overhead Evaluation",
     "pgaudit_layer": "PostgreSQL Executor Hook (C-extension writing unindexed plaintext to syslog/stderr)",
     "pgaudit_overhead_profile": "~0.5 to 1.0 ms (pure plaintext write, zero cryptography, zero query rewriting)",
-    "vaultdb_overhead_profile": "+41.80 ms median overhead",
-    "security_tradeoff_summary": "While pgAudit incurs negligible logging latency by flushing unindexed plaintext strings to disk, it provides zero tamper resistance against DBAs or root users, no cryptographic Merkle inclusion proofs, no dynamic PII masking, no customer tenant RLS rewriting, and no AST SQL injection firewall. VaultDB's measured overhead provides full zero-trust validation, SHA-256 Merkle tree root sealing, logarithmic inclusion proofs, and real-time DBA tamper detection."
+    "vaultdb_overhead_profile": "+70.83 ms median overhead",
+    "security_tradeoff_summary": "While pgAudit incurs negligible logging latency by flushing unindexed plaintext strings to disk, it provides zero tamper resistance against DBAs or root users, no cryptographic Merkle inclusion proofs, no dynamic PII masking, no customer tenant RLS rewriting, and no SQL injection firewall. VaultDB's measured overhead provides full zero-trust validation, SHA-256 Merkle tree root sealing, logarithmic inclusion proofs, and real-time DBA tamper detection."
   }
 }

@@ -6,6 +6,7 @@ Anyone with direct database access or disk backups only sees encrypted ciphertex
 
 import base64
 import hashlib
+import hmac
 import os
 from typing import Any, Optional
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -84,3 +85,24 @@ class ColumnEncryption:
 
 encrypt_field = ColumnEncryption.encrypt
 decrypt_field = ColumnEncryption.decrypt
+
+
+def sign_payload(payload_bytes: bytes) -> str:
+    """
+    Computes an HMAC-SHA256 cryptographic signature for an audit log record
+    using the system secret key to guarantee non-repudiation and tamper-evidence.
+    """
+    key = ColumnEncryption._get_key()
+    return hmac.new(key, payload_bytes, hashlib.sha256).hexdigest()
+
+
+def verify_signature(payload_bytes: bytes, signature: str) -> bool:
+    """
+    Verifies the cryptographic HMAC-SHA256 signature of an audit log record
+    against the system secret key.
+    """
+    if not signature:
+        return False
+    expected = sign_payload(payload_bytes)
+    return hmac.compare_digest(expected.lower(), signature.lower())
+

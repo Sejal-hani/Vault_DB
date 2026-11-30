@@ -240,15 +240,29 @@ class MerkleVault:
             log_id = self._counter
             iso_timestamp = datetime.now(timezone.utc).isoformat()
 
+            from config.settings import settings
+            from src.vault_db.core.crypto import sign_payload, verify_signature
+
+            res_desc = f"{rows_affected} row(s) returned" if execution_status == "SUCCESS" else execution_status
+
             audit_payload = {
                 "id": log_id,
                 "timestamp": iso_timestamp,
                 "app_user": app_user,
+                "user": app_user,
                 "user_role": user_role,
+                "role": user_role,
                 "action": action,
                 "target_table": target_table,
+                "table_accessed": target_table,
+                "table": target_table,
                 "query_text": query_text,
+                "query": query_text,
                 "execution_status": execution_status,
+                "status": execution_status,
+                "result": res_desc,
+                "database": getattr(settings, "POSTGRES_DB", "postgres"),
+                "rows_affected": rows_affected,
                 "execution_time_ms": round(execution_time_ms, 3),
                 "is_sensitive": is_sensitive,
                 "sensitive_fields": sensitive_fields or [],
@@ -257,9 +271,10 @@ class MerkleVault:
                 "anomalies": anomalies or [],
             }
 
-            # Serialize deterministically and compute RFC 6962 leaf hash
+            # Serialize deterministically and compute RFC 6962 leaf hash + HMAC signature
             payload_bytes = json.dumps(audit_payload, sort_keys=True).encode("utf-8")
             leaf_hash = MerkleTree.hash_leaf(payload_bytes)
+            signature = sign_payload(payload_bytes)
             master_root = self._tree.append_leaf(leaf_hash)
 
             disk_record = {
@@ -267,6 +282,7 @@ class MerkleVault:
                 "tx_id": log_id,
                 "leaf_hash": leaf_hash,
                 "root_hash": master_root,
+                "signature": signature,
                 "payload": audit_payload,
             }
 
@@ -280,17 +296,22 @@ class MerkleVault:
             return {
                 "id": log_id,
                 "time": iso_timestamp,
+                "timestamp": iso_timestamp,
                 "user": app_user,
                 "role": user_role,
                 "action": action,
                 "table": target_table,
+                "table_accessed": target_table,
                 "status": execution_status,
+                "result": res_desc,
+                "database": getattr(settings, "POSTGRES_DB", "postgres"),
                 "query": query_text,
                 "is_sensitive": is_sensitive,
                 "tx_id": log_id,
                 "ledger_tx_id": log_id,
                 "ledger_verified": True,
                 "ledger_tx_hash": master_root,
+                "signature": signature,
                 "immudb_tx_id": log_id,
                 "immudb_verified": True,
                 "immudb_tx_hash": master_root,
@@ -336,23 +357,30 @@ class MerkleVault:
                 }
 
             # Recompute leaf hash from actual stored payload data
-            payload = target_entry.get("payload") or {k: v for k, v in target_entry.items() if k not in ("leaf_hash", "root_hash", "tx_id")}
+            payload = target_entry.get("payload") or {k: v for k, v in target_entry.items() if k not in ("leaf_hash", "root_hash", "tx_id", "signature")}
             payload_bytes = json.dumps(payload, sort_keys=True).encode("utf-8")
             actual_leaf_hash = MerkleTree.hash_leaf(payload_bytes)
 
             stored_leaf_hash = target_entry.get("leaf_hash")
+            stored_signature = target_entry.get("signature")
+
+            signature_valid = True
+            if stored_signature:
+                from src.vault_db.core.crypto import verify_signature
+                signature_valid = verify_signature(payload_bytes, stored_signature)
+
             index = target_index if target_index >= 0 else (log_id - 1)
             proof = self._tree.get_audit_path(index)
             current_root = self._tree.get_root()
 
             # Mathematically verify inclusion against the current Merkle root
             proof_valid = MerkleTree.verify_proof(actual_leaf_hash, proof, current_root)
-            is_tampered = (actual_leaf_hash != stored_leaf_hash) or not proof_valid
+            is_tampered = (actual_leaf_hash != stored_leaf_hash) or not proof_valid or not signature_valid
 
             if not is_tampered:
-                msg = "Cryptographic Merkle proof matches server state. Record is authentic and untampered."
+                msg = "Cryptographic Merkle proof & signature match server state. Record is authentic and untampered."
             else:
-                msg = "TAMPER DETECTED: Payload hash does not match cryptographic Merkle root!"
+                msg = "TAMPER DETECTED: Payload hash or cryptographic signature does not match ledger!"
 
             return {
                 "log_id": log_id,
@@ -362,6 +390,8 @@ class MerkleVault:
                 "ledger_tx_id": log_id,
                 "verified": not is_tampered,
                 "tamper_detected": is_tampered,
+                "signature_valid": signature_valid,
+                "signature": stored_signature,
                 "current_root_hash": current_root,
                 "leaf_hash": actual_leaf_hash,
                 "record": payload,
@@ -408,16 +438,21 @@ class MerkleVault:
                 logs.append({
                     "id": p.get("id", item.get("id")),
                     "time": p.get("timestamp"),
-                    "user": p.get("app_user"),
-                    "role": p.get("user_role"),
+                    "timestamp": p.get("timestamp"),
+                    "user": p.get("app_user") or p.get("user"),
+                    "role": p.get("user_role") or p.get("role"),
                     "action": p.get("action"),
-                    "table": p.get("target_table"),
-                    "status": p.get("execution_status"),
-                    "query": p.get("query_text"),
+                    "table": p.get("target_table") or p.get("table"),
+                    "table_accessed": p.get("target_table") or p.get("table") or p.get("table_accessed"),
+                    "status": p.get("execution_status") or p.get("status"),
+                    "result": p.get("result") or p.get("execution_status") or p.get("status"),
+                    "database": p.get("database", "postgres"),
+                    "query": p.get("query_text") or p.get("query"),
                     "is_sensitive": p.get("is_sensitive", False),
                     "tx_id": item.get("tx_id", item.get("id")),
                     "ledger_tx_id": item.get("tx_id", item.get("id")),
                     "immudb_tx_id": item.get("tx_id", item.get("id")),
+                    "signature": item.get("signature"),
                     "is_anomaly": p.get("is_anomaly", False),
                     "anomalies": p.get("anomalies") or [],
                 })

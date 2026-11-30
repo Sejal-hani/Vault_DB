@@ -9,7 +9,7 @@
 [![immudb](https://img.shields.io/badge/immudb-Pluggable%20Enterprise%20Adapter-green?logo=database)](https://immudb.io/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Test%20Suite-177%20Passed-success)](tests/)
+[![Tests](https://img.shields.io/badge/Test%20Suite-179%20Passed-success)](tests/)
 [![Compliance](https://img.shields.io/badge/Compliance-GDPR%20|%20HIPAA%20|%20PCI--DSS-orange)](#11-regulatory-compliance-mapping)
 [![Release](https://img.shields.io/badge/Release-vaultdb--new-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
 
@@ -59,7 +59,7 @@ VaultDB provides a **Pluggable Dual-Engine Storage Architecture**:
 
 ## 2. Product Demonstration
 
-[![Watch VaultDB Demonstration]([https://img.youtube.com/vi/DEMO_VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=DEMO_VIDEO_ID](https://youtu.be/njkgwQVWpks?si=lDAf5tUK6LdcAbkd)](https://youtu.be/njkgwQVWpks?si=lDAf5tUK6LdcAbkd))
+[![Watch VaultDB Demonstration](https://img.youtube.com/vi/njkgwQVWpks/maxresdefault.jpg)](https://youtu.be/njkgwQVWpks?si=lDAf5tUK6LdcAbkd)
 
 > *Video Walkthrough: Zero-trust query interception, cryptographic Merkle tree audit verification, real-time database tampering detection, and administrative security workstation.*
 

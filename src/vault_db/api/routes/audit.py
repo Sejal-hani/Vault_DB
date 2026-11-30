@@ -120,6 +120,10 @@ async def get_logs(
         tx_val = entry.get("immudb_tx_id") or entry.get("tx_id") or entry.get("id")
         entry["tx_id"] = tx_val
         entry["ledger_tx_id"] = tx_val
+        entry["timestamp"] = entry.get("time") or entry.get("timestamp")
+        entry["table_accessed"] = entry.get("table") or entry.get("target_table") or entry.get("table_accessed")
+        entry["result"] = entry.get("result") or entry.get("status")
+        entry["database"] = entry.get("database") or getattr(settings, "POSTGRES_DB", "postgres")
         filtered.append(entry)
         if len(filtered) >= limit:
             break
