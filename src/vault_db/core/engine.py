@@ -375,7 +375,7 @@ class VaultEngine:
             allow_unmasked_ssn=allow_unmasked_ssn,
         )
 
-        sensitive_in_cols = [c for c in columns if any(s in c.lower() for s in ("ssn", "password", "secret", "api_key", "token"))]
+        sensitive_in_cols = [c for c in columns if any(s in c.lower() for s in ("ssn", "password", "secret", "api_key", "token", "card", "credit", "pan", "cvv"))]
         is_sensitive_effective = bool(analysis.is_sensitive or is_masked or masked_cols or sensitive_in_cols)
         sensitive_fields_effective = sorted(list(set(analysis.sensitive_fields_found + masked_cols + sensitive_in_cols)))
 

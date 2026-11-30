@@ -60,6 +60,14 @@ def test_writer_permissions():
     # Denied DDL
     allowed, _ = rbac.check_authorization("writer", "DDL:DROP", ["accounts"])
     assert allowed is False
+    # Allowed modifying customer and orders tables (per project spec: Sarah - writer)
+    allowed, _ = rbac.check_authorization("writer", "UPDATE", ["customers"])
+    assert allowed is True
+    allowed, _ = rbac.check_authorization("writer", "INSERT", ["orders"])
+    assert allowed is True
+    # Denied DELETE (writer cannot delete)
+    allowed, _ = rbac.check_authorization("writer", "DELETE", ["customers"])
+    assert allowed is False
 
 
 def test_reader_permissions():
@@ -69,9 +77,38 @@ def test_reader_permissions():
     assert allowed is True
     allowed, _ = rbac.check_authorization("reader", "SELECT", ["users"])
     assert allowed is True
+    allowed, _ = rbac.check_authorization("reader", "SELECT", ["reports"])
+    assert allowed is True
     # Denied UPDATE or INSERT
     allowed, _ = rbac.check_authorization("reader", "UPDATE", ["accounts"])
     assert allowed is False
     allowed, _ = rbac.check_authorization("reader", "INSERT", ["transactions"])
     assert allowed is False
+    allowed, _ = rbac.check_authorization("reader", "DELETE", ["reports"])
+    assert allowed is False
+
+
+def test_sensitive_query_detection_fields():
+    from src.vault_db.core.parser import SQLParser
+    from src.vault_db.core.masking import mask_query_text
+
+    # 1. Credit card detection
+    a1 = SQLParser.analyze("SELECT credit_card FROM customers WHERE id = 123;")
+    assert a1.is_sensitive is True
+    assert "credit_card" in a1.sensitive_fields_found
+
+    # 2. SSN detection
+    a2 = SQLParser.analyze("SELECT ssn FROM accounts WHERE id = 1;")
+    assert a2.is_sensitive is True
+    assert "ssn" in a2.sensitive_fields_found
+
+    # 3. Password detection
+    a3 = SQLParser.analyze("SELECT password FROM users WHERE email = 'test@bank.com';")
+    assert a3.is_sensitive is True
+    assert "password" in a3.sensitive_fields_found
+
+    # 4. Masking of credit card in query text
+    masked_q = mask_query_text("SELECT * FROM accounts WHERE credit_card = '4111-2222-3333-4444';")
+    assert "4111-2222-3333-4444" not in masked_q
+
 

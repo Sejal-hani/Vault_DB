@@ -48,6 +48,9 @@ DEFAULT_ROLE_PERMISSIONS: Dict[str, Dict[str, Set[str]]] = {
         "*": {"SELECT", "INSERT", "UPDATE"},
         "accounts": {"SELECT", "INSERT", "UPDATE"},
         "transactions": {"SELECT", "INSERT", "UPDATE"},
+        "customers": {"SELECT", "INSERT", "UPDATE"},
+        "orders": {"SELECT", "INSERT", "UPDATE"},
+        "customer_orders": {"SELECT", "INSERT", "UPDATE"},
         "reports": {"SELECT", "INSERT", "UPDATE"}
     },
     "reader": {
@@ -55,6 +58,9 @@ DEFAULT_ROLE_PERMISSIONS: Dict[str, Dict[str, Set[str]]] = {
         "users": {"SELECT"},
         "accounts": {"SELECT"},
         "transactions": {"SELECT"},
+        "customers": {"SELECT"},
+        "orders": {"SELECT"},
+        "customer_orders": {"SELECT"},
         "reports": {"SELECT"},
         "audit_logs": {"SELECT"}
     }
