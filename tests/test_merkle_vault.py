@@ -282,3 +282,57 @@ def test_rfc6962_no_odd_leaf_duplication_and_checkpoint_hmac():
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
+def test_merkle_vault_cross_process_sync_and_recovery():
+    """
+    Validates that when another MerkleVault instance appends valid signed entries
+    to the same ledger directory, the existing instance syncs cleanly without
+    latching false-positive truncation/tamper flags, while real truncation still fails.
+    """
+    temp_dir = tempfile.mkdtemp()
+    try:
+        v1 = MerkleVault(data_dir=temp_dir)
+        r1 = v1.append_audit_log(
+            app_user="alice@bank.com",
+            user_role="customer",
+            action="SELECT",
+            target_table="accounts",
+            query_text="SELECT 1;",
+            execution_status="SUCCESS",
+        )
+        assert v1.verify_audit_log(r1["id"])["verified"] is True
+
+        # Second independent instance appends concurrently to the same directory
+        v2 = MerkleVault(data_dir=temp_dir)
+        r2 = v2.append_audit_log(
+            app_user="admin@bank.com",
+            user_role="admin",
+            action="SELECT",
+            target_table="accounts",
+            query_text="SELECT 2;",
+            execution_status="SUCCESS",
+        )
+        v2.close()
+
+        # First instance must sync cleanly and verify both entries without sticky failure flags
+        st1 = v1.get_ledger_state()
+        assert st1["verified"] is True
+        assert st1["tx_id"] == r2["id"]
+        chk2 = v1.verify_audit_log(r2["id"])
+        assert chk2["verified"] is True
+        assert chk2["tamper_detected"] is False
+        assert chk2["signature_valid"] is True
+
+        # Genuine truncation must still be detected immediately
+        ledger_path = Path(temp_dir) / "audit_ledger.jsonl"
+        lines = ledger_path.read_text(encoding="utf-8").splitlines(keepends=True)
+        ledger_path.write_text("".join(lines[:1]), encoding="utf-8")
+
+        assert v1.get_ledger_state()["verified"] is False
+        chk_trunc = v1.verify_audit_log(r1["id"])
+        assert chk_trunc["verified"] is False
+        assert chk_trunc["tamper_detected"] is True
+        v1.close()
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
