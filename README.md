@@ -11,9 +11,9 @@ Operators can interact through the dark-themed Security Workstation at `:8000`, 
 [![Tests](https://img.shields.io/badge/Test%20Suite-172%20Passed-success)](tests/)
 [![Release](https://img.shields.io/badge/Release-vaultdb--main-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)
 
-### Repository Branches & Official Releases
-* **Enterprise Daemon Branch (`main`):** [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main) — External `immudb` Merkle daemon over gRPC (`:3322`) + PostgreSQL 16.
-* **Native RFC 6962 Branch (`new`):** [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new) — Pure-Python RFC 6962 Merkle ledger (`STORAGE_BACKEND=merkle`) with zero daemon dependencies.
+### Official Releases & Production Branches
+* **Main Branch (VaultDB with immudb Ledger): [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)** — Latest `main` release delivering enterprise `immudb` gRPC cryptographic ledger sealing (`:3322`), strict server-derived JWT/API-key auth, PostgreSQL `FORCE ROW LEVEL SECURITY`, fail-closed pre-commit parity, and all `172` automated verification tests passing.
+* **New Branch (VaultDB with Custom Merkle Tree): [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)** — Latest `new` release delivering our zero-dependency pure-Python **RFC 6962 Section 2.1.1** Merkle ledger with HMAC-SHA256 entry/checkpoint sealing (`STORAGE_BACKEND=merkle`, `48.79 QPS` / `10.87 ms` P50), hot-swappable `immudb` support, generated technical reports (`docs/`), and all `186` automated tests passing.
 
 ---
 
@@ -373,8 +373,6 @@ Vault_DB/ (branch: main)
 │   └── schema.sql                      # Schemas (app_data, vault_audit), RLS policies & immutability triggers
 ├── scripts/
 │   ├── benchmark_1000_queries.py       # High-volume 1,000-query benchmark runner
-│   ├── generate_docx_report.py         # Word (.docx) technical report generator
-│   ├── generate_pdf_report.py          # ReportLab PDF technical report generator
 │   ├── init_databases.py               # Schema, RLS policy, trigger & persona initializer
 │   ├── start_services.py               # PostgreSQL + immudb + FastAPI service launcher
 │   └── verify_integrity.py             # CLI immudb + mirror integrity auditor
