@@ -30,11 +30,15 @@ class ImmudbVault:
         username: Optional[str] = None,
         password: Optional[str] = None,
         database: Optional[str] = None,
+        key_prefix: Optional[str] = None,
+        counter_key: Optional[bytes] = None,
     ):
         self.address = address or settings.immudb_address
         self.username = username or settings.IMMUDB_USER
         self.password = password or settings.IMMUDB_PASSWORD
         self.database = database or settings.IMMUDB_DATABASE
+        self.key_prefix = key_prefix or self.KEY_PREFIX
+        self.counter_key = counter_key or self.COUNTER_KEY
         self._lock = threading.Lock()
         self._client: Optional[ImmudbClient] = None
         self._cached_counter: Optional[int] = None
@@ -79,19 +83,21 @@ class ImmudbVault:
         """Reads or advances current counter atomically while lock is held."""
         self._ensure_connected()
         try:
-            val_bytes = self._client.get(self.COUNTER_KEY).value
+            val_bytes = self._client.get(self.counter_key).value
             immu_counter = int(val_bytes.decode("utf-8"))
         except Exception:
             immu_counter = 0
 
-        # Synchronize with PostgreSQL on every write to strictly prevent sequence collisions across processes
-        try:
-            from src.vault_db.storage.postgres import PostgresStorage
-            pg = PostgresStorage()
-            pg_res, _, _ = pg.execute_query("SELECT COALESCE(MAX(log_id), 0) FROM vault_audit.audit_logs;")
-            pg_max = pg_res[0][0] if pg_res else 0
-        except Exception:
-            pg_max = 0
+        # Synchronize production namespace with PostgreSQL MAX(log_id) to prevent sequence collisions
+        pg_max = 0
+        if self.key_prefix == self.KEY_PREFIX:
+            try:
+                from src.vault_db.storage.postgres import PostgresStorage
+                pg = PostgresStorage()
+                pg_res, _, _ = pg.execute_query("SELECT COALESCE(MAX(log_id), 0) FROM vault_audit.audit_logs;")
+                pg_max = pg_res[0][0] if pg_res else 0
+            except Exception:
+                pg_max = 0
 
         cached = self._cached_counter or 0
         next_id = max(immu_counter, pg_max, cached) + 1
@@ -142,12 +148,12 @@ class ImmudbVault:
                 "anomalies": anomalies or [],
             }
 
-            key = f"{self.KEY_PREFIX}{log_id}".encode("utf-8")
+            key = f"{self.key_prefix}{log_id}".encode("utf-8")
             val = json.dumps(audit_payload).encode("utf-8")
 
             # Commit both log and counter atomically in ONE single transaction
             set_response = self._client.setAll({
-                self.COUNTER_KEY: str(log_id).encode("utf-8"),
+                self.counter_key: str(log_id).encode("utf-8"),
                 key: val,
             })
             self._cached_counter = log_id
@@ -183,7 +189,7 @@ class ImmudbVault:
         """
         with self._lock:
             self._ensure_connected()
-            key = f"{self.KEY_PREFIX}{log_id}".encode("utf-8")
+            key = f"{self.key_prefix}{log_id}".encode("utf-8")
             
             try:
                 # verifiedGet cryptographically computes and verifies the Merkle proof
@@ -220,7 +226,7 @@ class ImmudbVault:
         with self._lock:
             self._ensure_connected()
             try:
-                counter_bytes = self._client.get(self.COUNTER_KEY).value
+                counter_bytes = self._client.get(self.counter_key).value
                 total = int(counter_bytes.decode("utf-8"))
             except Exception:
                 return []
@@ -232,7 +238,7 @@ class ImmudbVault:
             end_id = max(1, start_id - limit + 1)
 
             lid_list = list(range(start_id, end_id - 1, -1))
-            keys = [f"{self.KEY_PREFIX}{lid}".encode("utf-8") for lid in lid_list]
+            keys = [f"{self.key_prefix}{lid}".encode("utf-8") for lid in lid_list]
             batch_res = {}
             chunk_size = 1000
             for i in range(0, len(keys), chunk_size):
@@ -245,7 +251,7 @@ class ImmudbVault:
 
             logs = []
             for lid in lid_list:
-                key = f"{self.KEY_PREFIX}{lid}".encode("utf-8")
+                key = f"{self.key_prefix}{lid}".encode("utf-8")
                 raw_bytes = batch_res.get(key)
                 if not raw_bytes:
                     try:
