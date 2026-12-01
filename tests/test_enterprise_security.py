@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from src.vault_db.api.app import app
 from src.vault_db.core.engine import VaultEngine
-from src.vault_db.core.rbac import AccessDeniedError
+from src.vault_db.core.rbac import AccessDeniedError, QueryExecutionError
 
 client = TestClient(app)
 engine = VaultEngine()
@@ -110,22 +110,22 @@ def test_tamper_simulate_and_restore_via_api():
     log_id = exec_resp.json()["immudb_log_id"]
 
     # 1. Simulate tamper
-    sim_resp = client.post("/api/tamper-demo/simulate", json={"log_id": log_id})
+    sim_resp = client.post("/api/tamper-demo/simulate", headers=admin_headers, json={"log_id": log_id})
     assert sim_resp.status_code == 200
     assert sim_resp.json()["status"] == "TAMPERED"
 
     # 2. Verify tamper is detected
-    v_resp = client.get(f"/api/verify/{log_id}")
+    v_resp = client.get(f"/api/verify/{log_id}", headers=admin_headers)
     assert v_resp.status_code == 200
     assert v_resp.json()["tamper_detected"] is True
 
     # 3. Restore
-    rest_resp = client.post(f"/api/tamper-demo/restore?log_id={log_id}")
+    rest_resp = client.post(f"/api/tamper-demo/restore?log_id={log_id}", headers=admin_headers)
     assert rest_resp.status_code == 200
     assert rest_resp.json()["status"] == "RESTORED"
 
     # 4. Verify proof is clean again
-    v2_resp = client.get(f"/api/verify/{log_id}")
+    v2_resp = client.get(f"/api/verify/{log_id}", headers=admin_headers)
     assert v2_resp.status_code == 200
     assert v2_resp.json()["verified"] is True
     assert v2_resp.json()["tamper_detected"] is False
@@ -201,10 +201,19 @@ def test_slack_webhook_alert_dispatch():
 
 
 def test_api_approvals_flow():
-    """Validates FastAPI approval endpoints /api/approvals."""
-    # 1. Submit request via API
-    resp = client.post("/api/approvals/request", json={
-        "user_email": "bob.reader@bank.com",
+    """Validates FastAPI approval endpoints /api/approvals with strict server-side auth."""
+    from src.vault_db.auth.jwt_handler import create_access_token
+    emp_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'john@bank.com', 'role': 'employee'})}"}
+    admin_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'admin@bank.com', 'role': 'admin'})}"}
+
+    # Unauthenticated approval attempt must be rejected with 401
+    client.cookies.clear()
+    unauth_appr = client.post("/api/approvals/1/approve")
+    assert unauth_appr.status_code == 401
+
+    # 1. Submit request via API as authenticated employee
+    resp = client.post("/api/approvals/request", headers=emp_headers, json={
+        "user_email": "john@bank.com",
         "requested_role": "writer",
         "duration_hours": 24,
         "reason": "API reconciliation access"
@@ -212,18 +221,18 @@ def test_api_approvals_flow():
     assert resp.status_code == 200
     req_id = resp.json()["id"]
 
-    # 2. List requests
-    list_resp = client.get("/api/approvals?status=PENDING")
+    # 2. List requests as admin
+    list_resp = client.get("/api/approvals?status=PENDING", headers=admin_headers)
     assert list_resp.status_code == 200
     assert any(r["id"] == req_id for r in list_resp.json())
 
-    # 3. Approve via API
-    appr_resp = client.post(f"/api/approvals/{req_id}/approve?reviewer_email=admin@bank.com")
+    # 3. Approve via API as admin
+    appr_resp = client.post(f"/api/approvals/{req_id}/approve", headers=admin_headers)
     assert appr_resp.status_code == 200
     assert appr_resp.json()["status"] == "APPROVED"
 
-    # 4. Clean up / Revoke via API
-    rev_resp = client.post(f"/api/approvals/{req_id}/revoke?reviewer_email=admin@bank.com")
+    # 4. Clean up / Revoke via API as admin
+    rev_resp = client.post(f"/api/approvals/{req_id}/revoke", headers=admin_headers)
     assert rev_resp.status_code == 200
     assert rev_resp.json()["status"] == "REVOKED"
 
@@ -320,7 +329,9 @@ def test_compliance_pdf_report_with_role_and_date_filters():
     Validates Section 7: Compliance PDF Reports
     Filters by role, status, date range, and returns valid certified PDF bytes.
     """
-    resp = client.get("/api/reports/pdf?role=admin&status=SUCCESS&time_range=24h")
+    from src.vault_db.auth.jwt_handler import create_access_token
+    admin_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'admin@bank.com', 'role': 'admin'})}"}
+    resp = client.get("/api/reports/pdf?role=admin&status=SUCCESS&time_range=24h", headers=admin_headers)
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "application/pdf"
     assert resp.content.startswith(b"%PDF")
@@ -370,13 +381,20 @@ def test_no_secrets_in_results(role, table):
 def test_schema_explorer_secrets_and_status_hidden():
     """
     Validates that the Schema Explorer endpoint (/api/tables/{table}):
+    - Requires authentication and forbids customers (403)
     - Never leaks password_hash or api_key
     - Hides the 'status' column on the 'users' table
-    - Masks SSNs when no authenticated admin identity is supplied
+    - Masks SSNs for non-admin staff
     """
+    from src.vault_db.auth.jwt_handler import create_access_token
     client.cookies.clear()
+    assert client.get("/api/tables/users").status_code == 401
+    cust_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'alice@bank.com', 'role': 'customer'})}"}
+    assert client.get("/api/tables/users", headers=cust_headers).status_code == 403
+
+    auditor_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'compliance.lead@bank.com', 'role': 'auditor'})}"}
     # 1. Check users table
-    resp_users = client.get("/api/tables/users")
+    resp_users = client.get("/api/tables/users", headers=auditor_headers)
     assert resp_users.status_code == 200
     data_users = resp_users.json()
     assert "password_hash" not in data_users["columns"]
@@ -386,13 +404,58 @@ def test_schema_explorer_secrets_and_status_hidden():
     assert "api_key" not in str(data_users["rows"])
 
     # 2. Check accounts table
-    resp_accs = client.get("/api/tables/accounts")
+    resp_accs = client.get("/api/tables/accounts", headers=auditor_headers)
     assert resp_accs.status_code == 200
     data_accs = resp_accs.json()
     assert "password_hash" not in str(data_accs)
     assert "api_key" not in str(data_accs)
-    # Unauthenticated table inspection must not reveal raw SSNs.
+    # Non-admin table inspection must not reveal raw SSNs.
     assert not re.search(r"\b\d{3}-\d{2}-\d{4}\b", str(data_accs["rows"]))
+
+
+def test_postgresql_database_level_rls_without_python_rewriting():
+    """Validates true PostgreSQL engine-level Row-Level Security (CREATE POLICY) on accounts & transactions."""
+    rows, _, _ = engine.postgres.execute_query_transactional(
+        "SELECT account_number FROM app_data.accounts ORDER BY id;",
+        read_only=True,
+        user_email="alice@bank.com",
+        user_role="customer",
+    )
+    assert [r[0] for r in rows] == ["ACC-1001"]
+
+    tx_rows, _, _ = engine.postgres.execute_query_transactional(
+        "SELECT DISTINCT account_id FROM app_data.transactions;",
+        read_only=True,
+        user_email="alice@bank.com",
+        user_role="customer",
+    )
+    assert all(r[0] == 1 for r in tx_rows)
+
+
+def test_postgresql_rolls_back_if_audit_ledger_commit_fails():
+    """Validates fail-closed atomic logging: PostgreSQL rolls back if immudb audit commit fails."""
+    orig_row, _, _ = engine.postgres.execute_query("SELECT status FROM app_data.transactions WHERE id = 1;")
+    orig_status = orig_row[0][0]
+
+    class FailingLedger:
+        def append_audit_log(self, **kwargs):
+            raise RuntimeError("Simulated immudb outage")
+
+    failing_engine = VaultEngine(
+        postgres_storage=engine.postgres,
+        immudb_vault=FailingLedger(),
+        rbac_manager=engine.rbac,
+        approval_manager=engine.approvals,
+    )
+
+    with pytest.raises(QueryExecutionError, match="rolled back"):
+        failing_engine.execute(
+            "UPDATE app_data.transactions SET status = 'tampered_unlogged' WHERE id = 1;",
+            app_user="admin@bank.com",
+        )
+
+    after_row, _, _ = engine.postgres.execute_query("SELECT status FROM app_data.transactions WHERE id = 1;")
+    assert after_row[0][0] == orig_status
 
 
 

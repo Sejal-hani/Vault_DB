@@ -9,7 +9,7 @@ This guide provides simple, step-by-step instructions to install, configure, ini
 Before starting, make sure you have:
 * **Python**: 3.10+ (Recommended: 3.12)
 * **PostgreSQL**: 14+ (running locally on port 5432)
-* **immudb**: Pre-bundled executable in `bin/` or downloaded from official releases
+* **immudb**: Version 1.5+ running locally on port `3322` (via Docker `codenotary/immudb` or downloaded from [immudb GitHub Releases](https://github.com/codenotary/immudb/releases) into `./bin/`)
 * **Git**: Installed and configured
 
 ---
@@ -88,13 +88,14 @@ You need two services running: **immudb** and the **VaultDB Web Server**.
 
 ### Option A: Separate Terminals (Recommended for Development)
 
-**Terminal 1 — Start immudb:**
+**Terminal 1 — Start immudb (Docker or local binary):**
 ```powershell
-# Windows
-.\bin\immudb.exe --dir data/immudb --pgsql-server=true --pgsql-server-port=5433 --port=3322
+# Docker (recommended on any OS):
+docker run -d --name vaultdb-immudb -p 3322:3322 -v vaultdb_immudata:/var/lib/immudb codenotary/immudb:latest
 
-# macOS / Linux
-./bin/immudb --dir data/immudb --pgsql-server=true --pgsql-server-port=5433 --port=3322
+# Or using a downloaded immudb binary placed in ./bin/:
+# Windows: .\bin\immudb.exe --dir data/immudb --port 3322 --pgsql-server=false --web-server=false
+# macOS / Linux: ./bin/immudb --dir data/immudb --port 3322 --pgsql-server=false --web-server=false
 ```
 
 **Terminal 2 — Start VaultDB:**

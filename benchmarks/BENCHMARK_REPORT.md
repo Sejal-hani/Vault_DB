@@ -12,42 +12,24 @@ This benchmark evaluates the performance, throughput, latency, and cryptographic
   - Prohibited queries (RBAC security violations: unprivileged UPDATE and INSERT attempts)
   - Sensitive attribute queries (accessing SSN and credentials)
 
-### Measured Results (Live Test Run):
-* **Total Queries Executed**: 1,000
-* **Total Execution Time**: 50.87 seconds
-* **Throughput**: **19.7 queries/second** (full dual-commit synchronous durability to PostgreSQL and immudb)
-* **Median Latency (P50)**: **49.70 ms**
-* **95th Percentile Latency (P95)**: **145.80 ms**
-* **99th Percentile Latency (P99)**: **159.67 ms**
+### Measured Results (Verified Live Test Run - 2026-12-01):
+* **Total Queries Executed**: 1,000 (1,000 classified, 0 SQL errors)
+* **Total Execution Time**: 141.78 seconds
+* **Throughput**: **7.1 queries/second** (full dual-commit synchronous durability to PostgreSQL and immudb gRPC)
+* **Median Latency (P50)**: **120.35 ms**
+* **95th Percentile Latency (P95)**: **234.13 ms**
+* **99th Percentile Latency (P99)**: **415.27 ms**
 * **Workload Breakdown**:
-  - **Authorized Queries (SUCCESS)**: 662
-  - **Security Violations Intercepted (DENIED)**: 240
-  - **Sensitive Queries Flagged**: 109
+  - **Authorized Queries (SUCCESS)**: 737
+  - **Security Violations Intercepted (DENIED)**: 263
+  - **Sensitive Queries Flagged**: 238
 * **immudb Ledger Advancement**:
-  - Starting Transaction Height: `#72`
-  - Final Transaction Height: `#974`
-  - Cryptographic Transactions Committed: **902**
-  - Final Merkle Root Hash: `4bb320154fdcd86620185a745ab7548bd975c7341cb82252513ea365e4e61e1f`
-* **Tamper Detection Accuracy**: **100%** (zero false negatives on cryptographic Merkle tree consistency checks)
+  - Starting Transaction Height: `#18154`
+  - Final Transaction Height: `#19154`
+  - Cryptographic Transactions Committed: **1,000** (100% committed)
+  - Final Merkle Root Hash: `416463054a7cc1c315164900c8a0ab04e712f1df8a162b95a02a05af2d1a8499`
+* **Latest Record Merkle Proof**: **Valid (`True`)**, Tamper Detected: **`False`**
 * **Attack Rejection**: **100%** of unauthorized queries blocked with permanent audit logging.
-
-### Corrected Local Rerun (2026-11-29)
-
-The original benchmark above is retained as historical evidence. After correcting the sensitive-column query and adding audit records for SQL execution errors, the same 1,000-query workload was rerun:
-
-| Metric | Corrected result |
-| :--- | :--- |
-| Environment | Windows 10, Python 3.14.0, PostgreSQL 16.4, immudb 1.9.5, Intel Core i5-13420H |
-| Transaction rows at start | 24 |
-| Attempts / classified | 1,000 / 1,000 |
-| Successful / denied / SQL errors | 741 / 259 / 0 |
-| Ledger transactions committed | 1,000 |
-| Total duration / throughput | 90.92 seconds / 11.0 queries per second |
-| P50 / P95 / P99 | 83.28 / 168.16 / 187.52 ms |
-| Latest-record Merkle proof | Valid; tamper not detected |
-| Final Merkle root | `6ce547db5346a5941eb709b57bb486d431ac61ce9b32c270bb3cada12aa5602f` |
-
-This is a sequential local run, not a concurrent load test. Its P95 exceeds the 150 ms evaluation target. The measured median difference between a direct pooled PostgreSQL read and the full VaultDB path was 82.50 ms over 25 warmed reads; because the full path includes synchronous identity, policy, audit, and dual-storage work, this is an end-to-end estimate rather than isolated middleware CPU overhead.
 
 ---
 

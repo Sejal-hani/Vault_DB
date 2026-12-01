@@ -34,8 +34,8 @@ async def login(req: LoginRequest, response: Response, request: Request):
         elevated = eng.approvals.check_active_elevation(user["email"])
         if elevated:
             effective_role = elevated
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(f"Failed checking active elevation for {user['email']}: {exc}")
 
     token = create_access_token({
         "sub": user["email"],

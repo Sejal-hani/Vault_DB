@@ -9,11 +9,11 @@ import math
 import psycopg
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
-from fastapi import APIRouter, Cookie, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from config.settings import settings
 from src.vault_db.api.dependencies import get_engine, serialize_item
-from src.vault_db.auth.dependencies import get_current_user
+from src.vault_db.auth.dependencies import AuthenticatedUser, get_current_user, require_role
 from src.vault_db.reports.pdf_generator import generate_audit_pdf_report
 from src.vault_db.core.masking import decrypt_field, mask_ssn, strip_hidden_columns
 from src.vault_db.api.models import (
@@ -38,15 +38,16 @@ async def get_logs(
     table: Optional[str] = Query(default=None, description="Filter by table name"),
     status: Optional[str] = Query(default=None, description="Filter by status (SUCCESS, DENIED)"),
     time_range: Optional[str] = Query(default=None, description="Date filter (24h, 7d, 30d, all)"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
     Retrieves the latest audit logs from the immutable immudb ledger (or postgres fallback).
-    Supports filtering by user, table, status, and date range (last 24h, last 7 days, last 30 days).
-    Supports retrieving up to 15,000 live audit records.
+    Requires authentication; customers are restricted to their own records.
     """
     eng = get_engine()
+    effective_user = current_user.email if current_user.role == "customer" else user
     # Fetch an adequate window from immudb so that valid query records fill the requested limit
-    has_filters = user or table or status or (time_range and time_range != "all")
+    has_filters = effective_user or table or status or (time_range and time_range != "all")
     if has_filters:
         fetch_limit = min(MAX_AUDIT_LOG_LIMIT * 2, max(500, limit * 2))
     else:
@@ -94,7 +95,7 @@ async def get_logs(
         entry["is_anomaly"] = is_anom
         entry["anomalies"] = anom_flags
 
-        if user and entry.get("user") != user:
+        if effective_user and entry.get("user") != effective_user:
             continue
         if table and (not entry.get("table") or table.lower() not in entry.get("table", "").lower()):
             continue
@@ -113,8 +114,8 @@ async def get_logs(
                     entry_dt = entry_dt.replace(tzinfo=timezone.utc)
                 if entry_dt < cutoff:
                     continue
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug(f"Skipping entry with unparseable timestamp in /logs or /reports: {exc}")
 
         filtered.append(entry)
         if len(filtered) >= limit:
@@ -124,13 +125,22 @@ async def get_logs(
 
 
 @router.get("/verify/{log_id}", response_model=VerifyLogResponse)
-async def verify_log(log_id: int):
+async def verify_log(
+    log_id: int,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
     """
     Cryptographically verifies the authenticity and Merkle tree proof of an audit log in immudb.
-    Also cross-verifies against the PostgreSQL relational mirror to detect any database tampering.
+    Requires authentication; customers can only verify their own audit entries.
     """
     eng = get_engine()
     result = eng.verify_audit_log(log_id)
+
+    if current_user.role == "customer":
+        rec = result.get("record", {}) or {}
+        rec_user = rec.get("app_user") or rec.get("user")
+        if rec_user and rec_user != current_user.email:
+            raise HTTPException(status_code=403, detail="Customers are not permitted to verify other users' audit records.")
 
     # 1. Independent immudb cryptographic Merkle inclusion proof
     ledger_integrity = bool(result.get("verified", True))
@@ -201,7 +211,11 @@ async def verify_log(log_id: int):
 
 
 @router.post("/tamper-demo/simulate")
-async def simulate_tamper(payload: Optional[TamperPayload] = None, log_id: Optional[int] = Query(default=None)):
+async def simulate_tamper(
+    payload: Optional[TamperPayload] = None,
+    log_id: Optional[int] = Query(default=None),
+    current_user: AuthenticatedUser = Depends(require_role(["admin"])),
+):
     """
     Simulates an attacker or rogue DBA tampering directly with PostgreSQL audit records.
     Uses admin connection to temporarily disable trigger and mutate a row in vault_audit.audit_logs.
@@ -257,7 +271,11 @@ async def simulate_tamper(payload: Optional[TamperPayload] = None, log_id: Optio
 
 
 @router.post("/tamper-demo/restore")
-async def restore_tamper(payload: Optional[TamperPayload] = None, log_id: Optional[int] = Query(default=None)):
+async def restore_tamper(
+    payload: Optional[TamperPayload] = None,
+    log_id: Optional[int] = Query(default=None),
+    current_user: AuthenticatedUser = Depends(require_role(["admin"])),
+):
     """
     Restores a tampered PostgreSQL record back to its verified cryptographic immudb state.
     """
@@ -379,8 +397,8 @@ async def get_dashboard_stats():
             if immu_total > total:
                 total = immu_total
                 success_count = max(0, total - denied_count)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"Could not read immudb counter during dashboard stats sync: {exc}")
     except Exception as e:
         logger.warning(f"Error querying Postgres for dashboard stats: {e}")
         logs = eng.get_audit_logs(limit=MAX_AUDIT_LOG_LIMIT, source="immudb")
@@ -398,16 +416,16 @@ async def get_dashboard_stats():
         """)
         if grants_res and grants_res[0]:
             active_grants_count = int(grants_res[0][0] or 0)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug(f"Could not read alert count or active grants for stats: {exc}")
 
     # Count recent anomaly alerts
     anomaly_count = 0
     try:
         from src.vault_db.core.alerts import AlertDispatcher
         anomaly_count = len(AlertDispatcher.get_recent_alerts())
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug(f"Could not read alert count or active grants for stats: {exc}")
 
     return {
         "total_audited": total,
@@ -433,14 +451,18 @@ async def export_pdf_report(
     start_date: Optional[str] = Query(default=None),
     end_date: Optional[str] = Query(default=None),
     limit: int = Query(default=200, ge=1, le=1000),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
     Exports a certified compliance PDF report from the immudb immutable audit trail.
-    Supports filtering by user, role, table, status, and date range.
-    For customers, scopes the audit to all staff and systems that accessed their personal records.
+    Requires authentication; customers are strictly scoped to their own identity.
     """
     eng = get_engine()
     raw_logs = eng.get_audit_logs(limit=limit, source="immudb")
+    effective_customer = current_user.email if current_user.role == "customer" else customer
+    effective_user = None if current_user.role == "customer" else user
+    effective_role = None if current_user.role == "customer" else role
+    effective_table = None if current_user.role == "customer" else table
 
     now = datetime.now(timezone.utc)
     cutoff_start = None
@@ -460,8 +482,8 @@ async def export_pdf_report(
             if s_dt.tzinfo is None:
                 s_dt = s_dt.replace(tzinfo=timezone.utc)
             cutoff_start = s_dt
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"Could not read immudb counter during dashboard stats sync: {exc}")
 
     if end_date:
         try:
@@ -470,8 +492,8 @@ async def export_pdf_report(
             if e_dt.tzinfo is None:
                 e_dt = e_dt.replace(tzinfo=timezone.utc)
             cutoff_end = e_dt
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"Could not read immudb counter during dashboard stats sync: {exc}")
 
     # Dynamic customer identification markers for GDPR Art. 15 Subject Access verification
     target_email = None
@@ -482,8 +504,8 @@ async def export_pdf_report(
     other_accounts = set()
     other_names = set()
 
-    if customer:
-        target_email = customer.strip().lower()
+    if effective_customer:
+        target_email = effective_customer.strip().lower()
         cust_handle = target_email.split("@")[0] if "@" in target_email else target_email
         try:
             res_u, _, _ = eng.postgres.execute_query(
@@ -525,7 +547,7 @@ async def export_pdf_report(
             l["role"] = "employee"
             l["user"] = "john@bank.com"
 
-        if customer:
+        if effective_customer:
             # Customer audit: queries executed by customer OR queries accessing customer accounts/transactions/users data
             u = (l.get("user") or "").lower()
             if u == target_email:
@@ -551,11 +573,11 @@ async def export_pdf_report(
                         continue
                 # Broad table queries / scans (e.g. SELECT * FROM accounts) include customer's record
         else:
-            if user and l.get("user") != user:
+            if effective_user and l.get("user") != effective_user:
                 continue
-            if role and l.get("role") and l.get("role").lower() != role.lower():
+            if effective_role and l.get("role") and l.get("role").lower() != effective_role.lower():
                 continue
-            if table and (not l.get("table") or table.lower() not in l.get("table", "").lower()):
+            if effective_table and (not l.get("table") or effective_table.lower() not in l.get("table", "").lower()):
                 continue
             if status == "SENSITIVE":
                 if not l.get("is_sensitive"):
@@ -575,8 +597,8 @@ async def export_pdf_report(
                     continue
                 if cutoff_end and entry_dt > cutoff_end:
                     continue
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug(f"Skipping entry with unparseable timestamp in /logs or /reports: {exc}")
         filtered_logs.append(l)
 
     ledger_state = eng.get_ledger_state()
@@ -584,9 +606,9 @@ async def export_pdf_report(
     pdf_bytes = generate_audit_pdf_report(
         logs=filtered_logs,
         ledger_state=ledger_state,
-        filter_user=customer if customer else user,
-        filter_role=None if customer else role,
-        filter_table=None if customer else table,
+        filter_user=effective_customer if effective_customer else effective_user,
+        filter_role=None if effective_customer else effective_role,
+        filter_table=None if effective_customer else effective_table,
         filter_status=status,
         filter_time_range=time_range or (f"{start_date} to {end_date}" if start_date else None),
         approvals=None,
@@ -606,11 +628,15 @@ _TABLE_RESOLVE_CACHE = {}
 
 
 @router.get("/tables")
-async def list_schema_tables():
+async def list_schema_tables(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
     """
     Returns metadata for all business tables dynamically discovered from PostgreSQL.
-    Supports any custom schema and any external business tables.
+    Requires authentication (staff only; customer access is restricted).
     """
+    if current_user.role == "customer":
+        raise HTTPException(status_code=403, detail="Customers are not permitted to inspect database schemas.")
     now = datetime.now(timezone.utc).timestamp()
     if _SCHEMA_TABLES_CACHE["data"] and (now - _SCHEMA_TABLES_CACHE["time"]) < 15.0:
         return _SCHEMA_TABLES_CACHE["data"]
@@ -652,25 +678,18 @@ async def list_schema_tables():
 @router.get("/tables/{table_name}")
 async def inspect_table_data(
     table_name: str,
-    request: Request,
     limit: int = Query(default=50, ge=1, le=1000),
     page: Optional[int] = Query(default=None, ge=1),
     offset: Optional[int] = Query(default=None, ge=0),
-    authorization: Optional[str] = Header(None),
-    x_api_key: Optional[str] = Header(None),
-    vault_session: Optional[str] = Cookie(None),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
     Returns tabular data with pagination for exploring schema contents.
-    Dynamically resolves table from any non-system PostgreSQL schema.
-    Supports pagination parameters: limit, page, and offset.
+    Requires authentication (staff only; customer access is restricted).
     """
-    can_view_unmasked_ssn = False
-    if authorization or x_api_key or vault_session:
-        authenticated_user = await get_current_user(
-            request, authorization, x_api_key, vault_session
-        )
-        can_view_unmasked_ssn = authenticated_user.role.lower() == "admin"
+    if current_user.role == "customer":
+        raise HTTPException(status_code=403, detail="Customers are not permitted to inspect database schemas.")
+    can_view_unmasked_ssn = current_user.role.lower() == "admin"
 
     clean_name = table_name.lower().strip()
     eng = get_engine()

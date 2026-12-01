@@ -292,8 +292,8 @@ class ApprovalManager:
                     query_text=f"ACCESS AUTO-REVOKED: Request #{exp_id} for {clean_email} expired after designated duration.",
                     execution_status="SUCCESS",
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(f"Failed logging auto-expiration for request #{exp_id}: {exc}")
 
         if expired_rows:
             self.postgres.clear_role_cache()
@@ -332,7 +332,7 @@ class ApprovalManager:
                     query_text=f"ACCESS AUTO-REVOKED: Request #{req_id} for {email} expired.",
                     execution_status="SUCCESS",
                 )
-            except Exception:
-                pass
+            except Exception as audit_err:
+                logger.warning(f"Failed auditing expiration of request #{req_id}: {audit_err}")
         if rows:
             self.postgres.clear_role_cache()

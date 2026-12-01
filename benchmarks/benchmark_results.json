@@ -1,38 +1,39 @@
 {
   "metadata": {
-    "benchmark_name": "VaultDB High-Volume Enterprise Workload Benchmark",
-    "timestamp": "2026-11-20T08:44:14Z",
+    "benchmark_name": "VaultDB High-Volume Enterprise Workload Benchmark (immudb)",
+    "timestamp": "2026-12-01T12:59:02Z",
     "script": "scripts/benchmark_1000_queries.py",
     "workload_description": "Mixed enterprise banking queries: authorized reads, transactional writes, tenant-scoped RLS queries, RBAC security violations, and sensitive PII queries",
     "total_queries_executed": 1000,
     "environment": {
       "os": "win32",
-      "python_version": "3.12.7",
-      "cpu": "Intel/AMD Multi-Core",
+      "python_version": "3.12.10",
       "storage": "Local SSD",
-      "immudb_version": "1.5.0",
+      "immudb_version": "1.9.5",
       "postgresql_version": "16.x"
     }
   },
   "results": {
     "total_queries": 1000,
-    "total_duration_seconds": 50.87,
-    "throughput_qps": 19.7,
+    "classified_queries": 1000,
+    "total_duration_seconds": 141.78,
+    "throughput_qps": 7.1,
     "latency_percentiles_ms": {
-      "p50_median": 49.70,
-      "p95_tail": 145.80,
-      "p99_tail": 159.67
+      "p50_median": 120.35,
+      "p95_tail": 234.13,
+      "p99_tail": 415.27
     },
     "workload_breakdown": {
-      "authorized_queries_success": 662,
-      "blocked_violations_denied": 240,
-      "sensitive_queries_flagged": 109
+      "authorized_queries_success": 737,
+      "blocked_violations_denied": 263,
+      "database_errors": 0,
+      "sensitive_queries_flagged": 238
     },
     "immudb_state": {
-      "starting_tx_height": 72,
-      "final_tx_height": 974,
-      "total_transactions_committed": 902,
-      "final_root_hash": "4bb320154fdcd86620185a745ab7548bd975c7341cb82252513ea365e4e61e1f"
+      "starting_tx_height": 18154,
+      "final_tx_height": 19154,
+      "total_transactions_committed": 1000,
+      "final_root_hash": "416463054a7cc1c315164900c8a0ab04e712f1df8a162b95a02a05af2d1a8499"
     },
     "verification": {
       "merkle_proof_valid": true,
@@ -41,48 +42,10 @@
       "attack_rejection_accuracy": "100%"
     }
   },
-  "latest_rerun": {
-    "timestamp": "2026-11-29",
-    "environment": {
-      "os": "Windows 10",
-      "python_version": "3.14.0",
-      "cpu": "Intel Core i5-13420H",
-      "postgresql_version": "16.4",
-      "immudb_version": "1.9.5",
-      "starting_transaction_rows": 24
-    },
-    "results": {
-      "total_queries": 1000,
-      "classified_queries": 1000,
-      "total_duration_seconds": 90.92,
-      "throughput_qps": 11.0,
-      "latency_percentiles_ms": {
-        "p50_median": 83.28,
-        "p95_tail": 168.16,
-        "p99_tail": 187.52
-      },
-      "workload_breakdown": {
-        "authorized_queries_success": 741,
-        "blocked_violations_denied": 259,
-        "database_errors": 0,
-        "sensitive_queries_flagged": 123
-      },
-      "immudb_state": {
-        "starting_tx_height": 49,
-        "final_tx_height": 1049,
-        "total_transactions_committed": 1000,
-        "final_root_hash": "6ce547db5346a5941eb709b57bb486d431ac61ce9b32c270bb3cada12aa5602f"
-      },
-      "verification": {
-        "latest_record_merkle_proof_valid": true,
-        "tamper_detected": false
-      }
-    }
-  },
   "architectural_comparison_pgaudit": {
     "evaluation_type": "Architectural and Qualitative Capability Analysis",
     "pgaudit_layer": "PostgreSQL Executor Hook (C-extension writing plaintext to syslog/stderr)",
-    "vaultdb_layer": "Zero-Trust Inline Security Middleware Proxy (AST parsing, RBAC, RLS, Masking, Dual-Storage immudb)",
-    "security_tradeoff_summary": "While pgAudit has minimal logging latency (<1 ms) due to unindexed flat file writes, it offers zero tamper resistance against DBAs or root users, no cryptographic Merkle proofs, no dynamic PII masking, no tenant RLS, and no AST SQL injection firewall. VaultDB performs comprehensive zero-trust validation and cryptographic ledger sealing for enterprise non-repudiation."
+    "vaultdb_layer": "Zero-Trust Inline Security Middleware Proxy (Token parsing, RBAC, DB RLS, Masking, Dual-Storage immudb)",
+    "security_tradeoff_summary": "While pgAudit has minimal logging latency (<1 ms) due to unindexed flat file writes, it offers zero tamper resistance against DBAs or root users, no cryptographic Merkle proofs, no dynamic PII masking, no tenant RLS, and no SQL injection firewall. VaultDB performs comprehensive zero-trust validation and cryptographic ledger sealing for enterprise non-repudiation."
   }
 }

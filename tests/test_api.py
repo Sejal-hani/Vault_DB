@@ -158,7 +158,7 @@ def test_ssn_unmasked_only_for_authenticated_admin(monkeypatch):
 
 def test_table_explorer_unmasks_ssn_only_for_authenticated_admin(monkeypatch):
     from src.vault_db.api.routes import audit
-    from src.vault_db.auth.dependencies import AuthenticatedUser
+    from src.vault_db.auth.dependencies import AuthenticatedUser, get_current_user
     from src.vault_db.core.crypto import encrypt_field
 
     encrypted_ssn = encrypt_field("123-45-6789")
@@ -178,30 +178,49 @@ def test_table_explorer_unmasks_ssn_only_for_authenticated_admin(monkeypatch):
 
     monkeypatch.setattr(audit, "get_engine", lambda: StubEngine())
 
-    masked_response = client.get("/api/tables/accounts?limit=1")
-    assert masked_response.status_code == 200
-    assert masked_response.json()["rows"] == [["***-**-6789"]]
+    try:
+        # Unauthenticated request must be rejected with 401
+        unauth_resp = client.get("/api/tables/accounts?limit=1")
+        assert unauth_resp.status_code == 401
 
-    async def authenticated_admin(request, *args):
-        return AuthenticatedUser(
-            email="admin@bank.com",
-            role="admin",
-            full_name="Admin",
+        async def authenticated_auditor():
+            return AuthenticatedUser(
+                email="compliance.lead@bank.com",
+                role="auditor",
+                full_name="Helen Vance",
+            )
+
+        app.dependency_overrides[get_current_user] = authenticated_auditor
+        masked_response = client.get(
+            "/api/tables/accounts?limit=1",
+            headers={"Authorization": "Bearer test-token"},
         )
+        assert masked_response.status_code == 200
+        assert masked_response.json()["rows"] == [["***-**-6789"]]
 
-    monkeypatch.setattr(audit, "get_current_user", authenticated_admin)
-    admin_response = client.get(
-        "/api/tables/accounts?limit=1",
-        headers={"Authorization": "Bearer test-token"},
-    )
-    assert admin_response.status_code == 200
-    assert admin_response.json()["rows"] == [["123-45-6789"]]
+        async def authenticated_admin():
+            return AuthenticatedUser(
+                email="admin@bank.com",
+                role="admin",
+                full_name="Admin",
+            )
+
+        app.dependency_overrides[get_current_user] = authenticated_admin
+        admin_response = client.get(
+            "/api/tables/accounts?limit=1",
+            headers={"Authorization": "Bearer test-token"},
+        )
+        assert admin_response.status_code == 200
+        assert admin_response.json()["rows"] == [["123-45-6789"]]
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_query_execution_error_is_audited():
+    admin_headers = get_auth_headers("admin@bank.com", "admin")
     response = client.post(
         "/api/execute",
-        headers=get_auth_headers("admin@bank.com", "admin"),
+        headers=admin_headers,
         json={
             "query": "SELECT email, password FROM app_data.users;"
         }
@@ -212,7 +231,7 @@ def test_query_execution_error_is_audited():
     assert data["immudb_log_id"] is not None
     assert data["immudb_tx_id"] is not None
 
-    logs_response = client.get("/api/logs?limit=1")
+    logs_response = client.get("/api/logs?limit=1", headers=admin_headers)
     assert logs_response.status_code == 200
     latest_log = logs_response.json()[0]
     assert latest_log["id"] == data["immudb_log_id"]
@@ -236,7 +255,7 @@ def test_query_returns_one_hundred_thousand_rows():
 
 
 def test_get_logs_endpoint():
-    response = client.get("/api/logs?limit=5")
+    response = client.get("/api/logs?limit=5", headers=get_auth_headers("admin@bank.com", "admin"))
     assert response.status_code == 200
     logs = response.json()
     assert isinstance(logs, list)
@@ -259,17 +278,18 @@ def test_get_logs_accepts_15000_limit(monkeypatch):
 
     monkeypatch.setattr(audit, "get_engine", lambda: StubEngine())
 
-    response = client.get("/api/logs?limit=15000")
+    response = client.get("/api/logs?limit=15000", headers=get_auth_headers("admin@bank.com", "admin"))
 
     assert response.status_code == 200
     assert len(response.json()) == 15000
 
 
 def test_verify_log_endpoint():
+    admin_headers = get_auth_headers("admin@bank.com", "admin")
     # Execute query to create synchronized test record across immudb and PostgreSQL
     exec_res = client.post(
         "/api/execute",
-        headers=get_auth_headers("admin@bank.com", "admin"),
+        headers=admin_headers,
         json={
             "query": "SELECT account_number FROM app_data.accounts LIMIT 1;"
         }
@@ -277,7 +297,7 @@ def test_verify_log_endpoint():
     assert exec_res.status_code == 200
     log_id = exec_res.json()["immudb_log_id"]
 
-    verify_res = client.get(f"/api/verify/{log_id}")
+    verify_res = client.get(f"/api/verify/{log_id}", headers=admin_headers)
     assert verify_res.status_code == 200
     vdata = verify_res.json()
     assert vdata["verified"] is True
@@ -285,7 +305,7 @@ def test_verify_log_endpoint():
 
 
 def test_table_pagination_endpoint():
-    response = client.get("/api/tables/accounts?limit=2&page=1")
+    response = client.get("/api/tables/accounts?limit=2&page=1", headers=get_auth_headers("admin@bank.com", "admin"))
     assert response.status_code == 200
     data = response.json()
     assert data["table"] == "accounts"
@@ -297,14 +317,14 @@ def test_table_pagination_endpoint():
 
 
 def test_get_logs_with_filters():
-    response = client.get("/api/logs?limit=10&time_range=7d&status=SUCCESS")
+    response = client.get("/api/logs?limit=10&time_range=7d&status=SUCCESS", headers=get_auth_headers("admin@bank.com", "admin"))
     assert response.status_code == 200
     logs = response.json()
     assert isinstance(logs, list)
 
 
 def test_export_pdf_endpoint():
-    response = client.get("/api/reports/pdf?table=accounts&limit=10")
+    response = client.get("/api/reports/pdf?table=accounts&limit=10", headers=get_auth_headers("admin@bank.com", "admin"))
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/pdf"
     assert len(response.content) > 1000

@@ -49,8 +49,8 @@ class ImmudbVault:
             if self.database and self.database != "defaultdb":
                 try:
                     client.useDatabase(self.database.encode())
-                except Exception:
-                    pass
+                except Exception as db_err:
+                    logger.debug(f"Could not switch to immudb database '{self.database}': {db_err}")
             self._client = client
             logger.info(f"Connected to immudb server at {self.address}")
         except Exception as e:
@@ -71,8 +71,8 @@ class ImmudbVault:
                 logger.info(f"Reconnecting to immudb (session expired or connection stale: {e})...")
                 try:
                     self._client.logout()
-                except Exception:
-                    pass
+                except Exception as logout_err:
+                    logger.debug(f"Ignoring immudb logout error: {logout_err}")
                 self._connect()
 
     def _peek_next_id(self) -> int:
@@ -296,7 +296,7 @@ class ImmudbVault:
             if self._client:
                 try:
                     self._client.logout()
-                except Exception:
-                    pass
+                except Exception as logout_err:
+                    logger.debug(f"Ignoring immudb logout error: {logout_err}")
                 self._client = None
                 logger.info("immudb client session closed.")

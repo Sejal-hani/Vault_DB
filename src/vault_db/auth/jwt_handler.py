@@ -11,7 +11,7 @@ import time
 from typing import Any, Dict, Optional
 from config.settings import settings
 
-JWT_SECRET_KEY = getattr(settings, "SECRET_KEY", "vaultdb-enterprise-merkle-secret-key-2026")
+JWT_SECRET_KEY = settings.SECRET_KEY
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_SECONDS = 3600  # 1 hour
 

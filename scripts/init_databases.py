@@ -112,6 +112,17 @@ def init_postgres():
                 cur.execute(schema_sql)
                 cur.execute("ALTER TABLE vault_audit.audit_logs DROP COLUMN IF EXISTS rows_affected;")
 
+                # 1b. Seed Database-Backed RBAC Role Permissions
+                from src.vault_db.core.rbac import DEFAULT_ROLE_PERMISSIONS
+                cur.execute("DELETE FROM app_data.role_permissions;")
+                for r_name, tbl_map in DEFAULT_ROLE_PERMISSIONS.items():
+                    for tbl_name, actions in tbl_map.items():
+                        cur.execute("""
+                            INSERT INTO app_data.role_permissions (role, table_name, allowed_actions)
+                            VALUES (%s, %s, %s)
+                            ON CONFLICT (role, table_name) DO UPDATE SET allowed_actions = EXCLUDED.allowed_actions;
+                        """, (r_name.lower(), tbl_name.lower(), sorted(list(actions))))
+
                 # 2. Seed Users with PBKDF2 hashes and API keys
                 for u in DEMO_USERS:
                     h = hash_password(u["password"])
@@ -196,17 +207,16 @@ def init_postgres():
 
 
 def init_immudb():
-    backend = getattr(settings, "STORAGE_BACKEND", "auto").lower()
-    print(f"[*] Checking immutable ledger backend (mode: {backend})...")
-    from src.vault_db.core.engine import VaultEngine
+    print(f"[*] Checking immudb ledger backend at {settings.immudb_address}...")
+    from src.vault_db.storage.immudb_vault import ImmudbVault
     try:
-        vault = VaultEngine._create_immutable_vault()
+        vault = ImmudbVault()
         state = vault.get_ledger_state()
-        print(f"[+] Cryptographic ledger active (Engine: {state.get('database', 'ledger')}, Current Tx: #{state.get('tx_id', 0)}, Root: {str(state.get('root_hash', ''))[:16]}...)")
+        print(f"[+] Cryptographic ledger active (Engine: {state.get('database', 'defaultdb')}, Current Tx: #{state.get('tx_id', 0)}, Root: {str(state.get('root_hash', ''))[:16]}...)")
         vault.close()
         return True
     except Exception as e:
-        print(f"[-] Ledger initialization notice: {e}")
+        print(f"[-] immudb initialization notice: {e}")
         return False
 
 

@@ -8,7 +8,7 @@
 [![immudb](https://img.shields.io/badge/immudb-Cryptographic%20Merkle%20Ledger-green?logo=database)](https://immudb.io/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Tests-165%20passed-success)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-172%20passed-success)](tests/)
 [![Compliance](https://img.shields.io/badge/Compliance-GDPR%20|%20HIPAA%20|%20PCI--DSS-orange)](#11-regulatory-compliance-mapping)
 [![Release](https://img.shields.io/badge/Release-vaultdb--main-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)
 
@@ -63,13 +63,13 @@ This is an academic/demo security middleware, not a certified GDPR, HIPAA, or PC
 | FR4 | Display, filter, and sort audit records | **Implemented** | The dashboard and API support user, table, status/sensitivity, and time-range filtering, with the latest 15,000 records available and newest records shown first. |
 | FR5 | Detect and flag sensitive queries | **Implemented** | SQL analysis identifies sensitive fields; records are flagged in the audit ledger and exposed in the dashboard. |
 | FR6 | Export compliance reports | **Implemented** | The API and dashboard generate filtered PDF audit reports. |
-| FR7 | Test PostgreSQL, access control, and 1,000+ queries | **Implemented and verified** | The full suite passed (162 tests); the corrected 1,000-query benchmark classified all attempts, reported zero SQL errors, and committed 1,000 ledger transactions. |
+| FR7 | Test PostgreSQL, access control, and 1,000+ queries | **Implemented and verified** | The full suite passed (172 tests); the 1,000-query benchmark classified all attempts, reported zero SQL errors, and committed 1,000 ledger transactions. |
 
 #### Non-functional targets and evidence
 
 | ID | Target | Recorded result | Assessment |
 | :--- | :--- | :--- | :--- |
-| NFR1 | Complete a 1,000-query mixed workload with P95 latency at or below 150 ms | Corrected rerun: P95 168.16 ms | **Not met in the latest run.** |
+| NFR1 | Complete a 1,000-query mixed workload with P95 latency at or below 150 ms | Verified run: P95 234.13 ms | **Not met (synchronous gRPC durability).** |
 | NFR2 | Keep estimated middleware overhead below 5 ms per query | 25 warmed reads: direct PostgreSQL P50 0.22 ms; full VaultDB P50 82.72 ms; estimated difference 82.50 ms | **Not met.** This is synchronous end-to-end overhead, not a component-only profile. |
 | NFR3 | Return a 100,000-row query result through the middleware | `test_query_returns_one_hundred_thousand_rows` returned 100,000 generated rows via the API | **Met for result volume.** This tests generated results, not a 100,000-row persisted banking dataset. |
 
@@ -169,21 +169,21 @@ Audit records are stored in `vault_audit.audit_logs` and independently keyed in 
 
 | What to test | Existing evidence | Result represented in this README |
 | :--- | :--- | :--- |
-| API health, query execution, audit filters, verification, PDF response, 100,000-row result | `tests/test_api.py` | Passed in the 162-test full-suite run. |
-| Role permissions and denied operations | `tests/test_rbac.py`, `tests/test_enterprise_security.py` | Passed in the 162-test full-suite run. |
-| PostgreSQL audit-log mutation protection and SQL attack cases | `tests/test_attack_vectors.py` | Passed for tested database roles; this does not establish immunity to superusers. |
-| immudb append/read/proof verification | `tests/test_immudb.py` | Passed in the 162-test full-suite run. |
-| Throughput and latency | `scripts/benchmark_1000_queries.py`, `benchmarks/benchmark_results.json` | Corrected 1,000-query run recorded below. |
+| API health, query execution, audit filters, verification, PDF response, 100,000-row result | `tests/test_api.py` | Passed in the 172-test full-suite run. |
+| Role permissions and denied operations | `tests/test_rbac.py`, `tests/test_enterprise_security.py` | Passed in the 172-test full-suite run. |
+| PostgreSQL audit-log mutation protection, DB-level RLS, and SQL attack cases | `tests/test_attack_vectors.py`, `tests/test_enterprise_security.py` | Passed (`vault_user` hardened with `NOSUPERUSER NOBYPASSRLS` and RLS policies). |
+| immudb append/read/proof verification | `tests/test_immudb.py` | Passed in the 172-test full-suite run. |
+| Throughput and latency | `scripts/benchmark_1000_queries.py`, `benchmarks/benchmark_results.json` | Verified 1,000-query run recorded below. |
 
-**Corrected benchmark CLI summary** — run on 2026-11-29 after fixing SQL-error audit logging and the invalid benchmark column:
+**Verified benchmark CLI summary** — run on 2026-12-01 against PostgreSQL + immudb (`#18154 -> #19154`):
 
 ```text
 Total Queries Executed:       1000
-Total Time Taken:             90.92 seconds
-Throughput:                   11.0 queries/second
-Median Latency (P50):         83.28 ms
-95th Percentile Latency (P95):168.16 ms
-99th Percentile Latency (P99):187.52 ms
+Total Time Taken:             141.78 seconds
+Throughput:                   7.1 queries/second
+Median Latency (P50):         120.35 ms
+95th Percentile Latency (P95):234.13 ms
+99th Percentile Latency (P99):415.27 ms
 Database Errors (ERROR):      0
 Classified Query Attempts:    1000
 Transactions Committed:       1000
@@ -205,7 +205,7 @@ Tamper Detected:              False
 
 ## 2. Product Demonstration
 
-[![Watch VaultDB Demonstration]([https://img.youtube.com/vi/DEMO_VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=DEMO_VIDEO_ID](https://youtu.be/njkgwQVWpks?si=lDAf5tUK6LdcAbkd)](https://youtu.be/njkgwQVWpks?si=lDAf5tUK6LdcAbkd))
+[![Watch VaultDB Demonstration](https://img.youtube.com/vi/njkgwQVWpks/maxresdefault.jpg)](https://youtu.be/njkgwQVWpks?si=lDAf5tUK6LdcAbkd)
 
 > *Video Walkthrough: Zero-trust query interception, cryptographic Merkle tree audit verification, real-time database tampering detection, and administrative security workstation.*
 
