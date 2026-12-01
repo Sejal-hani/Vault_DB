@@ -14,7 +14,7 @@ VaultDB runs natively on **Windows, macOS, and Linux** with zero external daemon
 
 ### Official Releases & Production Branches
 * **Main Branch (VaultDB with immudb Ledger): [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)** — Latest `main` release delivering enterprise `immudb` gRPC cryptographic ledger sealing (`:3322`), strict server-derived JWT/API-key auth, PostgreSQL `FORCE ROW LEVEL SECURITY`, fail-closed pre-commit parity, and all `172` automated verification tests passing.
-* **New Branch (VaultDB with Custom Merkle Tree): [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)** — Latest `new` release delivering our zero-dependency pure-Python **RFC 6962 Section 2.1.1** Merkle ledger with HMAC-SHA256 entry/checkpoint sealing (`STORAGE_BACKEND=merkle`, `48.79 QPS` / `10.87 ms` P50), hot-swappable `immudb` support, generated technical reports (`docs/`), and all `186` automated tests passing.
+* **New Branch (VaultDB with Custom Merkle Tree): [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)** — Latest `new` release delivering our zero-dependency pure-Python **RFC 6962 Section 2.1.1** Merkle ledger with HMAC-SHA256 entry/checkpoint sealing (`STORAGE_BACKEND=merkle`, `48.79 QPS` / `10.87 ms` P50), hot-swappable `immudb` support, and all `186` automated tests passing.
 
 ---
 
@@ -222,7 +222,7 @@ Inclusion proofs via `MerkleTree.get_audit_path(index)` emit $O(\log N)$ sibling
 
 Every JSONL record in `data/merkle_vault/audit_ledger.jsonl` is authenticated with an HMAC-SHA256 signature keyed from `SECRET_KEY`, and checkpoints in `data/merkle_vault/ledger_state.json` are swapped atomically via temporary file + `os.replace` with a checkpoint MAC:
 
-$$\sigma_{\text{entry}} = \text{HMAC-SHA256}\bigl(K,\ \text{CanonicalJSON}(\text{payload})\bigr), \qquad \sigma_{\text{state}} = \text{HMAC-SHA256}\bigl(K,\ \text{"\{tx\_id\}:\{root\}:\{req\_sig\_from\}"}\bigr)$$
+$$\sigma_{\text{entry}} = \text{HMAC-SHA256}\bigl(K,\ \text{CanonicalJSON}(\text{payload})\bigr), \qquad \sigma_{\text{state}} = \text{HMAC-SHA256}\bigl(K,\ \text{txId} \parallel \text{rootHash} \parallel \text{sigFrom}\bigr)$$
 
 On startup and cross-process sync (`_load_ledger()` / `_sync_ledger()`), `MerkleVault` re-hashes disk payloads, validates entry HMACs, and cross-checks the recomputed root hash and leaf count against `ledger_state.json` to catch byte edits, truncated journals, or state rollbacks.
 
@@ -230,7 +230,7 @@ On startup and cross-process sync (`_load_ledger()` / `_sync_ledger()`), `Merkle
 
 ### 4.3 AES-256-GCM Envelope Encryption & Password Derivation ([`core/crypto.py`](src/vault_db/core/crypto.py), [`auth/security.py`](src/vault_db/auth/security.py))
 
-* **Column Encryption at Rest:** `ColumnEncryption` derives $K = \text{SHA-256}(\text{SECRET\_KEY})$, generates a fresh 96-bit random nonce $r \leftarrow \{0,1\}^{96}$ (`os.urandom(12)`), and stores authenticated ciphertexts as `enc:gcm:<base64(nonce || ciphertext || tag)>`.
+* **Column Encryption at Rest:** `ColumnEncryption` derives $K = \text{SHA-256}(\text{SecretKey})$, generates a fresh 96-bit random nonce $r \leftarrow \{0,1\}^{96}$ (`os.urandom(12)`), and stores authenticated ciphertexts as `enc:gcm:<base64(nonce || ciphertext || tag)>`.
 * **Password Hashing:** User passwords are salted with 16 random bytes and hashed using **PBKDF2-HMAC-SHA256** (`100,000` iterations) verified in constant time via `hmac.compare_digest`.
 
 ---
@@ -423,10 +423,6 @@ Vault_DB/ (branch: new)
 │   └── settings.py                     # Pydantic configuration & .env validation
 ├── db/
 │   └── schema.sql                      # Schemas (app_data, vault_audit), RLS policies & immutability triggers
-├── docs/
-│   ├── CSE3103_VaultDB_Report.docx     # Editable Word project report
-│   ├── CSE3103_VaultDB_Report.pdf      # Generated PDF project report
-│   └── vault_db.txt                    # CSE3103 functional & non-functional specification brief
 ├── scripts/
 │   ├── benchmark_1000_queries.py       # High-volume 1,000-query benchmark runner
 │   ├── generate_docx_report.py         # Word (.docx) technical report generator
