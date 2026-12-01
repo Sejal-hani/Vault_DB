@@ -79,6 +79,8 @@
 
     .brand {
       height: 48px;
+      min-height: 48px;
+      flex-shrink: 0;
       padding: 0 16px;
       border-bottom: 1px solid var(--border);
       display: flex;
@@ -185,6 +187,8 @@
 
     header.topbar {
       height: 48px;
+      min-height: 48px;
+      flex-shrink: 0;
       border-bottom: 1px solid var(--border);
       background: rgba(18, 18, 21, 0.98);
       display: flex;
