@@ -96,8 +96,16 @@ def test_query_text_ssn_masked_in_audit():
 
 def test_tamper_simulate_and_restore_via_api():
     """API endpoints /api/tamper-demo/simulate and /api/tamper-demo/restore operate smoothly."""
+    admin_login = client.post("/api/auth/demo-login/admin")
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
     # Execute a clean query
-    exec_resp = client.post("/api/execute", json={"user": "admin@bank.com", "query": "SELECT count(*) FROM app_data.accounts;"})
+    exec_resp = client.post(
+        "/api/execute",
+        headers=admin_headers,
+        json={"query": "SELECT count(*) FROM app_data.accounts;"},
+    )
     assert exec_resp.status_code == 200
     log_id = exec_resp.json()["immudb_log_id"]
 

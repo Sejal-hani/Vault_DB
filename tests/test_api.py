@@ -4,8 +4,15 @@ API Endpoint Integration Tests
 
 from fastapi.testclient import TestClient
 from src.vault_db.api.app import app
+from src.vault_db.auth.jwt_handler import create_access_token
 
 client = TestClient(app)
+
+
+def get_auth_headers(email: str = "admin@bank.com", role: str = "admin") -> dict:
+    """Helper creating valid JWT authorization headers for testing."""
+    token = create_access_token({"sub": email, "role": role})
+    return {"Authorization": f"Bearer {token}"}
 
 
 def test_health_endpoint():
@@ -27,8 +34,8 @@ def test_ledger_state_endpoint():
 def test_execute_query_authorized():
     response = client.post(
         "/api/execute",
+        headers=get_auth_headers("alice@bank.com", "customer"),
         json={
-            "user": "alice@bank.com",
             "query": "SELECT * FROM app_data.accounts;"
         }
     )
@@ -42,8 +49,8 @@ def test_execute_query_authorized():
 def test_execute_query_denied():
     response = client.post(
         "/api/execute",
+        headers=get_auth_headers("alice@bank.com", "customer"),
         json={
-            "user": "alice@bank.com",
             "query": "DROP TABLE app_data.accounts;"
         }
     )
@@ -53,10 +60,47 @@ def test_execute_query_denied():
     assert "Access Denied" in data["error"]
 
 
+def test_execute_query_unauthenticated_and_forged_token_rejected():
+    """Unauthenticated or forged-token /api/execute calls must return 401 and ignore client-supplied 'user'."""
+    no_auth_resp = client.post(
+        "/api/execute",
+        json={
+            "user": "admin@bank.com",
+            "query": "SELECT * FROM app_data.accounts;",
+        },
+    )
+    assert no_auth_resp.status_code == 401
+
+    bad_token_resp = client.post(
+        "/api/execute",
+        headers={"Authorization": "Bearer forged.invalid.token"},
+        json={
+            "user": "admin@bank.com",
+            "query": "SELECT * FROM app_data.accounts;",
+        },
+    )
+    assert bad_token_resp.status_code == 401
+
+
+def test_execute_query_ignores_client_supplied_user_spoofing():
+    """Authenticated customer sending 'user': 'admin@bank.com' cannot escalate privileges."""
+    response = client.post(
+        "/api/execute",
+        headers=get_auth_headers("alice@bank.com", "customer"),
+        json={
+            "user": "admin@bank.com",
+            "query": "DROP TABLE app_data.accounts;",
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "DENIED"
+    assert "Access Denied" in data["error"]
+
+
 def test_ssn_unmasked_only_for_authenticated_admin(monkeypatch):
-    from fastapi import HTTPException
     from src.vault_db.api.routes import query
-    from src.vault_db.auth.dependencies import AuthenticatedUser
+    from src.vault_db.auth.dependencies import AuthenticatedUser, get_current_user
     from src.vault_db.core.masking import mask_tabular_results
 
     class StubEngine:
@@ -70,7 +114,7 @@ def test_ssn_unmasked_only_for_authenticated_admin(monkeypatch):
             results, is_masked, masked_fields = mask_tabular_results(
                 ["ssn"],
                 [["123-45-6789"]],
-                "admin",
+                "admin" if allow_unmasked_ssn else "customer",
                 allow_unmasked_ssn=allow_unmasked_ssn,
             )
             return {
@@ -84,34 +128,32 @@ def test_ssn_unmasked_only_for_authenticated_admin(monkeypatch):
     engine = StubEngine()
     monkeypatch.setattr(query, "get_engine", lambda: engine)
 
-    async def authenticated_admin(request, *args):
-        return AuthenticatedUser(
-            email="admin@bank.com",
-            role="admin",
-            full_name="Admin",
+    try:
+        async def authenticated_admin():
+            return AuthenticatedUser(
+                email="admin@bank.com",
+                role="admin",
+                full_name="Admin",
+            )
+
+        app.dependency_overrides[get_current_user] = authenticated_admin
+        admin_response = client.post(
+            "/api/execute",
+            headers={"Authorization": "Bearer test-token"},
+            json={"user": "admin@bank.com", "query": "SELECT ssn FROM app_data.accounts;"},
         )
+        assert admin_response.status_code == 200
+        assert engine.allow_unmasked_ssn is True
+        assert admin_response.json()["results"] == [["123-45-6789"]]
 
-    monkeypatch.setattr(query, "get_current_user", authenticated_admin)
-    admin_response = client.post(
-        "/api/execute",
-        headers={"Authorization": "Bearer test-token"},
-        json={"user": "admin@bank.com", "query": "SELECT ssn FROM app_data.accounts;"},
-    )
-    assert admin_response.status_code == 200
-    assert engine.allow_unmasked_ssn is True
-    assert admin_response.json()["results"] == [["123-45-6789"]]
-
-    async def unauthenticated(request, *args):
-        raise HTTPException(status_code=401, detail="Authentication required")
-
-    monkeypatch.setattr(query, "get_current_user", unauthenticated)
-    spoofed_admin_response = client.post(
-        "/api/execute",
-        json={"user": "admin@bank.com", "query": "SELECT ssn FROM app_data.accounts;"},
-    )
-    assert spoofed_admin_response.status_code == 200
-    assert engine.allow_unmasked_ssn is False
-    assert spoofed_admin_response.json()["results"] == [["***-**-6789"]]
+        app.dependency_overrides.clear()
+        spoofed_admin_response = client.post(
+            "/api/execute",
+            json={"user": "admin@bank.com", "query": "SELECT ssn FROM app_data.accounts;"},
+        )
+        assert spoofed_admin_response.status_code == 401
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_table_explorer_unmasks_ssn_only_for_authenticated_admin(monkeypatch):
@@ -159,8 +201,8 @@ def test_table_explorer_unmasks_ssn_only_for_authenticated_admin(monkeypatch):
 def test_query_execution_error_is_audited():
     response = client.post(
         "/api/execute",
+        headers=get_auth_headers("admin@bank.com", "admin"),
         json={
-            "user": "admin@bank.com",
             "query": "SELECT email, password FROM app_data.users;"
         }
     )
@@ -181,8 +223,8 @@ def test_query_execution_error_is_audited():
 def test_query_returns_one_hundred_thousand_rows():
     response = client.post(
         "/api/execute",
+        headers=get_auth_headers("admin@bank.com", "admin"),
         json={
-            "user": "admin@bank.com",
             "query": "SELECT generate_series(1, 100000) AS row_num;"
         }
     )
@@ -227,8 +269,8 @@ def test_verify_log_endpoint():
     # Execute query to create synchronized test record across immudb and PostgreSQL
     exec_res = client.post(
         "/api/execute",
+        headers=get_auth_headers("admin@bank.com", "admin"),
         json={
-            "user": "admin@bank.com",
             "query": "SELECT account_number FROM app_data.accounts LIMIT 1;"
         }
     )
