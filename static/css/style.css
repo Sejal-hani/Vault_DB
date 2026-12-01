@@ -1122,3 +1122,66 @@
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
     }
+
+    /* Force Security Scenario select picker to always open downward below the control */
+    @supports (appearance: base-select) {
+      #scenario-dropdown,
+      #scenario-dropdown::picker(select) {
+        appearance: base-select;
+      }
+
+      #scenario-dropdown {
+        width: 100%;
+        align-items: center;
+      }
+
+      #scenario-dropdown::picker-icon {
+        color: var(--text-muted);
+      }
+
+      #scenario-dropdown::picker(select) {
+        background: #18181b;
+        color: var(--text);
+        color-scheme: dark;
+        scrollbar-color: #3f3f46 #18181b;
+        scrollbar-width: thin;
+        border: 1px solid var(--border-hover);
+        border-radius: 6px;
+        padding: 4px;
+        margin: 4px 0 0 0;
+        min-width: anchor-size(width);
+        max-height: 290px;
+        overflow-y: auto;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+        inset: auto;
+        position-area: block-end span-inline-end;
+        position-try-fallbacks: none;
+      }
+
+      #scenario-dropdown optgroup {
+        color: var(--text-dim);
+        font-size: 11px;
+        font-weight: 600;
+        padding: 6px 8px 2px;
+      }
+
+      #scenario-dropdown option {
+        padding: 6px 8px;
+        border-radius: 4px;
+        font-size: 12px;
+        color: var(--text);
+        cursor: pointer;
+      }
+
+      #scenario-dropdown option:hover {
+        background: rgba(255, 255, 255, 0.08);
+      }
+
+      #scenario-dropdown option:checked {
+        background: rgba(37, 99, 235, 0.22);
+      }
+
+      #scenario-dropdown option::checkmark {
+        color: var(--accent);
+      }
+    }
