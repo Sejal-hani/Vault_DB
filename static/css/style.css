@@ -1182,6 +1182,6 @@
       }
 
       #scenario-dropdown option::checkmark {
-        color: var(--accent);
+        display: none;
       }
     }
