@@ -198,8 +198,6 @@
                   <optgroup label="Customer Scenarios">
                     <option value="customer-alice-account">Customer (Alice): View personal account ACC-1001 (RLS & SSN masking)</option>
                     <option value="customer-alice-tx">Customer (Alice): View personal transactions (RLS)</option>
-                    <option value="customer-bob-account">Customer (Bob): View personal account ACC-1002 (RLS & SSN masking)</option>
-                    <option value="customer-bob-tx">Customer (Bob): View personal transactions (RLS)</option>
                     <option value="customer-cross-tenant">Customer (Alice): Attempt to query Bob's account ACC-1002 (Blocked)</option>
                     <option value="customer-delete">Customer: Attempt transaction deletion (Blocked)</option>
                     <option value="customer-users">Customer: Attempt user directory access (Blocked)</option>
@@ -297,7 +295,6 @@
                 <option value="compliance.lead@bank.com">compliance.lead@bank.com</option>
                 <option value="john@bank.com">john@bank.com</option>
                 <option value="alice@bank.com">alice@bank.com</option>
-                <option value="bob@bank.com">bob@bank.com</option>
               </select>
 
               <select id="ledger-table-filter" class="clean-select" onchange="loadAuditLogs()" style="max-width: 115px;">
