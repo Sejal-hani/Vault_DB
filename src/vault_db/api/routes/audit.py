@@ -649,6 +649,7 @@ async def list_schema_tables(
             FROM information_schema.tables 
             WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
               AND table_type = 'BASE TABLE'
+              AND table_name != 'role_permissions'
             ORDER BY 
                 CASE WHEN table_schema = 'app_data' THEN 0 ELSE 1 END,
                 table_name;
@@ -692,6 +693,8 @@ async def inspect_table_data(
     can_view_unmasked_ssn = current_user.role.lower() == "admin"
 
     clean_name = table_name.lower().strip()
+    if clean_name == "role_permissions":
+        raise HTTPException(status_code=400, detail="Table 'role_permissions' is not an accessible business table.")
     eng = get_engine()
 
     if clean_name in _TABLE_RESOLVE_CACHE:
