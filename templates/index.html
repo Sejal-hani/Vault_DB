@@ -436,10 +436,7 @@
                   <div style="display: flex; gap: 8px;">
                     <div style="flex: 1;">
                       <label style="font-size: 10.5px; color: var(--text-dim);">User Email</label>
-                      <select id="req-user-email" class="clean-select" style="width: 100%; padding: 6px;" onchange="validateReqRoles()">
-                        <option value="john@bank.com" selected>john@bank.com (Johnathan Reed - Employee)</option>
-                        <option value="compliance.lead@bank.com">compliance.lead@bank.com (Helen Vance - Auditor)</option>
-                      </select>
+                      <input type="email" id="req-user-email" class="search-input" value="john@bank.com" readonly style="width: 100%; padding: 6px 8px; opacity: 0.9; cursor: default;">
                     </div>
                     <div style="width: 130px;">
                       <label style="font-size: 10.5px; color: var(--text-dim);">Requested Role</label>
