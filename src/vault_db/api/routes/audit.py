@@ -15,7 +15,7 @@ from config.settings import settings
 from src.vault_db.api.dependencies import get_engine, serialize_item
 from src.vault_db.auth.dependencies import get_current_user, require_role, AuthenticatedUser
 from src.vault_db.reports.pdf_generator import generate_audit_pdf_report
-from src.vault_db.core.masking import mask_ssn, strip_hidden_columns
+from src.vault_db.core.masking import decrypt_field, mask_ssn, strip_hidden_columns
 from src.vault_db.api.models import (
     AuditLogEntry,
     VerifyLogResponse,
@@ -713,6 +713,7 @@ async def inspect_table_data(
     """
     if current_user.role == "customer":
         raise HTTPException(status_code=403, detail="Customers are not permitted to inspect database schemas.")
+    can_view_unmasked_ssn = current_user.role.lower() == "admin"
 
     clean_name = table_name.lower().strip()
     eng = get_engine()
@@ -785,7 +786,10 @@ async def inspect_table_data(
         row_list = [serialize_item(cell) for cell in row]
         for s_idx in ssn_indices:
             if s_idx < len(row_list) and row_list[s_idx] is not None:
-                row_list[s_idx] = mask_ssn(row_list[s_idx])
+                if can_view_unmasked_ssn:
+                    row_list[s_idx] = serialize_item(decrypt_field(row_list[s_idx]))
+                else:
+                    row_list[s_idx] = mask_ssn(row_list[s_idx])
         clean_rows.append(row_list)
 
     return {

@@ -152,6 +152,21 @@ def test_table_pagination_endpoint():
     assert len(data["rows"]) <= 2
 
 
+def test_table_explorer_unmasks_ssn_only_for_authenticated_admin():
+    """Schema Explorer must show unmasked decrypted SSNs to admin and masked SSNs to non-admin staff."""
+    import re
+    admin_res = client.get("/api/tables/accounts?limit=2&page=1", headers=get_auth_headers("admin@bank.com", "admin"))
+    assert admin_res.status_code == 200
+    admin_data = admin_res.json()
+    ssn_idx = admin_data["columns"].index("ssn")
+    assert re.match(r"^\d{3}-\d{2}-\d{4}$", str(admin_data["rows"][0][ssn_idx]))
+
+    emp_res = client.get("/api/tables/accounts?limit=2&page=1", headers=get_auth_headers("john@bank.com", "employee"))
+    assert emp_res.status_code == 200
+    emp_data = emp_res.json()
+    assert str(emp_data["rows"][0][ssn_idx]).startswith("***-**-")
+
+
 def test_tables_endpoint_forbidden_for_customer():
     """Customers are forbidden from inspecting database schema tables."""
     response = client.get("/api/tables", headers=get_auth_headers("alice@bank.com", "customer"))

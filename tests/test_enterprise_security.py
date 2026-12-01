@@ -388,14 +388,14 @@ def test_schema_explorer_secrets_and_status_hidden():
     Validates that the Schema Explorer endpoint (/api/tables/{table}):
     - Never leaks password_hash or api_key
     - Hides the 'status' column on the 'users' table
-    - Dynamically masks SSNs for all table previews
+    - Dynamically masks SSNs for non-admin staff
     """
     from src.vault_db.auth.jwt_handler import create_access_token
-    admin_token = create_access_token({"sub": "admin@bank.com", "role": "admin"})
-    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    auditor_token = create_access_token({"sub": "compliance.lead@bank.com", "role": "auditor"})
+    auditor_headers = {"Authorization": f"Bearer {auditor_token}"}
 
     # 1. Check users table
-    resp_users = client.get("/api/tables/users", headers=admin_headers)
+    resp_users = client.get("/api/tables/users", headers=auditor_headers)
     assert resp_users.status_code == 200
     data_users = resp_users.json()
     assert "password_hash" not in data_users["columns"]
@@ -405,12 +405,12 @@ def test_schema_explorer_secrets_and_status_hidden():
     assert "api_key" not in str(data_users["rows"])
 
     # 2. Check accounts table
-    resp_accs = client.get("/api/tables/accounts", headers=admin_headers)
+    resp_accs = client.get("/api/tables/accounts", headers=auditor_headers)
     assert resp_accs.status_code == 200
     data_accs = resp_accs.json()
     assert "password_hash" not in str(data_accs)
     assert "api_key" not in str(data_accs)
-    # Raw SSN pattern must never appear in table inspection
+    # Raw SSN pattern must never appear for non-admin table inspection
     assert not re.search(r"\b\d{3}-\d{2}-\d{4}\b", str(data_accs["rows"]))
 
 
