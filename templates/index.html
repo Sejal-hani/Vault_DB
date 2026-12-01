@@ -288,10 +288,10 @@
             <span class="panel-title">Audit ledger</span>
           </div>
           <div class="panel-body">
-            <div class="toolbar-row">
-              <input type="text" id="ledger-search" class="search-input" placeholder="Search query, user, or table..." oninput="filterLedger()">
+            <div class="toolbar-row" style="gap: 6px;">
+              <input type="text" id="ledger-search" class="search-input" placeholder="Search query, user, or table..." oninput="filterLedger()" style="min-width: 140px; flex: 1 1 160px;">
               
-              <select id="ledger-user-filter" class="clean-select" onchange="loadAuditLogs()">
+              <select id="ledger-user-filter" class="clean-select" onchange="loadAuditLogs()" style="max-width: 150px;">
                 <option value="">All users</option>
                 <option value="admin@bank.com">admin@bank.com</option>
                 <option value="sarah@company.com">sarah@company.com (Sarah - Writer)</option>
@@ -303,7 +303,7 @@
                 <option value="bob@bank.com">bob@bank.com</option>
               </select>
 
-              <select id="ledger-table-filter" class="clean-select" onchange="loadAuditLogs()">
+              <select id="ledger-table-filter" class="clean-select" onchange="loadAuditLogs()" style="max-width: 115px;">
                 <option value="">All tables</option>
                 <option value="users">users</option>
                 <option value="accounts">accounts</option>
@@ -312,21 +312,21 @@
                 <option value="audit_logs">audit_logs</option>
               </select>
 
-              <select id="ledger-status-filter" class="clean-select" onchange="onStatusFilterChange()">
+              <select id="ledger-status-filter" class="clean-select" onchange="onStatusFilterChange()" style="max-width: 135px;">
                 <option value="">All statuses</option>
                 <option value="SUCCESS">SUCCESS</option>
                 <option value="DENIED">DENIED</option>
                 <option value="SENSITIVE">Flagged sensitive (PII)</option>
               </select>
 
-              <select id="ledger-date-filter" class="clean-select" onchange="loadAuditLogs()">
+              <select id="ledger-date-filter" class="clean-select" onchange="loadAuditLogs()" style="max-width: 105px;">
                 <option value="all" selected>All time</option>
                 <option value="24h">Last 24 hours</option>
                 <option value="7d">Last 7 days</option>
                 <option value="30d">Last 30 days</option>
               </select>
 
-              <span class="clear-filters-link" onclick="clearFilters()">Clear filters</span>
+              <span class="clear-filters-link" onclick="clearFilters()" style="white-space: nowrap; flex-shrink: 0; margin-left: 2px;">Clear filters</span>
             </div>
 
             <div class="table-responsive" style="max-height: 520px; overflow-y: auto; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px;">
