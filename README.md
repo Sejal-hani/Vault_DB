@@ -1,59 +1,51 @@
-# VaultDB
+# VaultDB: Zero-Trust SQL Governance Proxy, Native RFC 6962 Merkle Engine, and Tamper-Evident PostgreSQL Audit Platform
 
-### Enterprise Zero-Trust Database Security Middleware & Cryptographic Audit Ledger
+**VaultDB** is an enterprise zero-trust database security middleware and cryptographic audit system engineered in **Python 3.12** and **FastAPI** in front of **PostgreSQL 16**. Rather than treating database logging as a passive, mutable side effect inside the relational trust boundary, VaultDB intercepts every SQL query pre-execution, derives human caller identity server-side via RFC 7519 HS256 JWTs and API keys, enforces database-backed RBAC with Just-in-Time (JIT) time-bounded elevation, applies dual-layer Row-Level Security (Python query rewriting plus PostgreSQL `FORCE ROW LEVEL SECURITY`), redacts sensitive PII in flight via AES-256-GCM envelope decryption, evaluates four behavioral anomaly rules, and commits every query attempt atomically into a **pure-Python RFC 6962 binary Merkle tree ledger** paired with an **immutable trigger-protected PostgreSQL mirror**.
 
-> **Mathematically prove database access authenticity, enforce zero-trust access controls, and eliminate audit trail tampering.**
+VaultDB runs natively on **Windows, macOS, and Linux** with zero external daemon dependencies using the built-in Merkle ledger (`STORAGE_BACKEND=merkle`), while preserving a hot-swappable adapter (`STORAGE_BACKEND=immudb`) for enterprise **immudb** gRPC clusters. Operators interact through a dark-themed Security Workstation at `:8000`, the `VaultClient` Python SDK, or REST APIs.
 
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B-blue?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Merkle Ledger](https://img.shields.io/badge/Merkle%20Ledger-Cryptographic%20Native%20Engine-blueviolet?logo=git)](src/vault_db/core/merkle.py)
-[![immudb](https://img.shields.io/badge/immudb-Pluggable%20Enterprise%20Adapter-green?logo=database)](https://immudb.io/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Merkle Ledger](https://img.shields.io/badge/Merkle%20Ledger-RFC%206962%20%2B%20HMAC--SHA256-blueviolet?logo=git)](src/vault_db/core/merkle.py)
+[![immudb](https://img.shields.io/badge/immudb-Pluggable%20gRPC%20Adapter-green?logo=database)](src/vault_db/storage/immudb_vault.py)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Tests](https://img.shields.io/badge/Test%20Suite-186%20Passed-success)](tests/)
-[![Compliance](https://img.shields.io/badge/Compliance-GDPR%20|%20HIPAA%20|%20PCI--DSS-orange)](#11-regulatory-compliance-mapping)
 [![Release](https://img.shields.io/badge/Release-vaultdb--new-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
 
----
-
-### Official Submission Tags
-* **Main Branch (VaultDB with immudb Ledger)**: [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)
-* **New Branch (VaultDB with Custom Merkle Tree)**: [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
+### Repository Branches & Official Releases
+* **Native RFC 6962 Branch (`new`):** [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new) — Pure-Python RFC 6962 Merkle ledger (`STORAGE_BACKEND=merkle`) + hot-swappable immudb support.
+* **Enterprise Daemon Branch (`main`):** [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main) — External `immudb` Merkle daemon over gRPC (`:3322`).
 
 ---
 
 ## Table of Contents
 
-- [1. Product Overview](#1-product-overview)
+- [1. The 6 Architectural Pillars](#1-the-6-architectural-pillars)
 - [2. Product Demonstration](#2-product-demonstration)
-- [3. System Architecture & Dual-Storage Engine](#3-system-architecture--dual-storage-engine)
-- [4. Native Cryptographic Merkle Tree Ledger](#4-native-cryptographic-merkle-tree-ledger)
-- [5. Performance Benchmarks (Native vs. immudb)](#5-performance-benchmarks-native-vs-immudb)
-- [6. Core Capabilities](#6-core-capabilities)
-- [7. Threat Model & Defense Matrix](#7-threat-model--defense-matrix)
-- [8. Security Workstation Web Console](#8-security-workstation-web-console)
-- [9. Installation & Setup Guide](#9-installation--setup-guide)
-- [10. Enterprise Personas & Access Control](#10-enterprise-personas--access-control)
-- [11. Automated Verification & Test Suite](#11-automated-verification--test-suite)
-- [12. Practical Query & Compliance Examples](#12-practical-query--compliance-examples)
-- [13. Regulatory Compliance Mapping](#13-regulatory-compliance-mapping)
-- [14. Project Directory Structure](#14-project-directory-structure)
+- [3. System Architecture & Mermaid Diagrams](#3-system-architecture--mermaid-diagrams)
+  - [3.1 End-to-End Middleware & Dual-Storage Topology](#31-end-to-end-middleware--dual-storage-topology)
+  - [3.2 Pre-Commit Fail-Closed Query Lifecycle](#32-pre-commit-fail-closed-query-lifecycle)
+  - [3.3 Relational Schema & Cross-Store Link](#33-relational-schema--cross-store-link)
+  - [3.4 Dual-Store Tamper Verification Flow](#34-dual-store-tamper-verification-flow)
+- [4. Cryptographic & Mathematical Foundations](#4-cryptographic--mathematical-foundations)
+- [5. SQL Firewall, RBAC, RLS, Masking & Anomaly Engine](#5-sql-firewall-rbac-rls-masking--anomaly-engine)
+- [6. Reproducible Benchmarks & pgAudit Overhead Comparison](#6-reproducible-benchmarks--pgaudit-overhead-comparison)
+- [7. Security Workstation, API Reference & Python SDK](#7-security-workstation-api-reference--python-sdk)
+- [8. Installation, Quickstart & Test Reproduction](#8-installation-quickstart--test-reproduction)
+- [9. Project Directory Structure](#9-project-directory-structure)
 
 ---
 
-## 1. Product Overview
+## 1. The 6 Architectural Pillars
 
-In regulated enterprise environments such as financial services, healthcare, and fintech, proving **who accessed what data, when, and under what authority** is both an operational imperative and a strict regulatory mandate.
-
-Traditional database architectures remain vulnerable to three primary attack vectors:
-1. **Insider Tampering**: Superusers and database administrators can alter, backdate, or delete rows directly from relational audit tables (`DELETE FROM audit_logs`).
-2. **Client-Side Identity Spoofing**: Trusting client applications to declare their identity in SQL sessions invites privilege escalation and impersonation.
-3. **Reconnaissance Blind Spots**: Denied access attempts, cross-tenant queries, and multi-statement SQL injection attempts are frequently omitted from forensic logging.
-
-**VaultDB** functions as a high-performance, transparent security middleware proxy between client applications and database infrastructure. Every query is parsed by a custom rule-based SQL lexical inspector and injection firewall, evaluated under server-derived zero-trust identity, dynamically scoped to tenant boundaries via hardened RLS, masked for sensitive PII, and committed simultaneously to a **cryptographic append-only Merkle tree ledger** and a [PostgreSQL](https://www.postgresql.org/) relational mirror.
-
-VaultDB provides a **Pluggable Dual-Engine Storage Architecture**:
-- **Native Cryptographic Merkle Ledger (`default`)**: Built from the ground up with zero external dependencies, a balanced binary Merkle tree with RFC 6962 domain-separated leaf/branch hashing, logarithmic audit inclusion proofs, startup payload re-hashing, and persistent disk journaling. Works universally out of the box on Windows, macOS, and Linux without platform binaries or Docker containers.
-- **immudb Enterprise Adapter (`optional`)**: An enterprise-grade distributed immutable database adapter. Organizations with existing immudb clusters can hot-swap backends with a single configuration flag (`STORAGE_BACKEND=immudb`).
+| Pillar | Security Component | Conventional RDBMS / Trigger Logging | VaultDB Production Implementation |
+| :--- | :--- | :--- | :--- |
+| **Pillar 1** | **Identity & Access** | Shared DB pool credentials (`vault_user`); trusts client-claimed user IDs | Server-derived authentication via **RFC 7519 HS256 JWT**, **PBKDF2-HMAC-SHA256** (`100,000` iterations), and API keys ([`src/vault_db/auth/`](src/vault_db/auth/)); client identity fields in JSON payloads are ignored. |
+| **Pillar 2** | **SQL Firewall & Parsing** | Naive regex or no pre-execution inspection; misses read probes | Quote-, dollar-quote (`$tag$`), and comment-aware state-machine lexical SQL tokenizer ([`src/vault_db/core/parser.py`](src/vault_db/core/parser.py)) blocking stacked statements, writable CTEs, `COPY PROGRAM`, and `SET ROLE`. |
+| **Pillar 3** | **RBAC & Multi-Tenant RLS** | Static DB roles or error-prone app-side `WHERE` string append | DB-backed [`app_data.role_permissions`](src/vault_db/core/rbac.py) + JIT time-bounded grants ([`app_data.access_requests`](src/vault_db/core/approval.py)) + parenthesized Python RLS ([`src/vault_db/core/rls.py`](src/vault_db/core/rls.py)) + transaction-local PostgreSQL **`FORCE ROW LEVEL SECURITY`**. |
+| **Pillar 4** | **Cryptographic Ledger** | Mutable local `audit_logs` tables or plaintext `syslog`/`CSV` (`pgAudit`) | Pure-Python **RFC 6962 Section 2.1.1** binary Merkle tree ([`src/vault_db/core/merkle.py`](src/vault_db/core/merkle.py)), mandatory **HMAC-SHA256** entry signatures & atomic `state_hmac` checkpoints ([`merkle_vault.py`](src/vault_db/storage/merkle_vault.py)), and hot-swappable **immudb** gRPC ([`immudb_vault.py`](src/vault_db/storage/immudb_vault.py)). |
+| **Pillar 5** | **Fail-Closed Parity & Masking** | Business SQL commits even if audit logging fails; plaintext PII returned | Pre-commit callback rolls back PostgreSQL if ledger seal fails ([`engine.py`](src/vault_db/core/engine.py)); **AES-256-GCM** encrypted SSNs at rest ([`crypto.py`](src/vault_db/core/crypto.py)), in-flight masking ([`masking.py`](src/vault_db/core/masking.py)), and 6-column tamper diffs (`/api/verify/{log_id}`). |
+| **Pillar 6** | **Detection, PDF & Console** | Unstructured text logs with manual compliance exports | 4-rule behavioral [`AnomalyDetector`](src/vault_db/core/anomaly.py) + Slack Block Kit webhooks ([`alerts.py`](src/vault_db/core/alerts.py)), **ReportLab** Merkle-signed compliance PDFs ([`pdf_generator.py`](src/vault_db/reports/pdf_generator.py)), and dark-mode FastAPI workstation. |
 
 ---
 
@@ -61,651 +53,443 @@ VaultDB provides a **Pluggable Dual-Engine Storage Architecture**:
 
 [![Watch VaultDB Demonstration](https://img.youtube.com/vi/njkgwQVWpks/maxresdefault.jpg)](https://youtu.be/njkgwQVWpks?si=lDAf5tUK6LdcAbkd)
 
-> *Video Walkthrough: Zero-trust query interception, cryptographic Merkle tree audit verification, real-time database tampering detection, and administrative security workstation.*
+> *Video Walkthrough: Zero-trust SQL query interception, RFC 6962 Merkle proof verification, simulated out-of-band DBA tampering with field-level diff alerts, JIT access approvals, and compliance PDF attestation.*
 
 ---
 
-## 3. System Architecture & Dual-Storage Engine
+## 3. System Architecture & Mermaid Diagrams
 
-### High-Level Architecture
+### 3.1 End-to-End Middleware & Dual-Storage Topology
 
 ```mermaid
 flowchart TD
-    subgraph Clients ["Client Applications"]
-        UI["Web Management Console"]
-        SDK["Python Client SDK"]
+    subgraph Clients ["Client Layer"]
+        UI["Security Workstation UI (:8000)"]
+        SDK["VaultClient Python SDK / REST API"]
     end
 
-    subgraph Middleware ["VaultDB Security Middleware"]
-        Auth["Authentication & Identity<br/>(JWT & Password Hashing)"]
-        Parser["SQL Lexical Inspector & Firewall"]
-        Policy["Policy Engine & Data Masking"]
-        Engine["VaultEngine Orchestrator"]
-
+    subgraph Middleware ["VaultDB Zero-Trust Governance Pipeline"]
+        Auth["Auth & Identity Tier<br/>(HS256 JWT / PBKDF2 / API Key)"]
+        Parser["Lexical SQL Firewall<br/>(Comment/Dollar-Quote Tokenizer + CTE Guard)"]
+        Policy["Policy & Security Tier<br/>(DB RBAC + JIT Approvals + RLS Rewrite + AES-256-GCM Masking + Anomaly Engine)"]
+        Engine["VaultEngine Pre-Commit Orchestrator"]
         Auth --> Parser --> Policy --> Engine
     end
 
-    subgraph Storage ["Pluggable Dual-Storage Layer"]
-        PG[("PostgreSQL<br/>Relational Store & Mirror")]
-        subgraph LedgerEngines ["Pluggable Cryptographic Ledger (Hot-Swappable)"]
-            Native[("Native Cryptographic Merkle Ledger<br/>(Pure-Python, Zero-Dependency, Default)")]
-            Immu[("immudb Enterprise Daemon<br/>(Optional gRPC Enterprise Adapter)")]
+    subgraph Storage ["Dual-Store Cryptographic Persistence"]
+        PG[("PostgreSQL 16 (vault_user: NOSUPERUSER NOBYPASSRLS)<br/>app_data.* (FORCE RLS) + vault_audit.audit_logs (Triggers)")]
+        subgraph Ledger ["Pluggable Cryptographic Ledger (STORAGE_BACKEND)"]
+            Native[("Native RFC 6962 MerkleVault (Default)<br/>audit_ledger.jsonl + ledger_state.json (HMAC)")]
+            Immu[("immudb Enterprise Daemon (:3322)<br/>Optional gRPC Adapter")]
         end
     end
 
-    Clients -->|SQL Query| Auth
-    Engine -->|Execute & Mirror| PG
-    Engine -->|Cryptographic Seal| Native
-    Engine -.->|Optional Enterprise Seal| Immu
+    Clients -->|HTTPS / JSON| Auth
+    Engine -->|Pre-Commit Hook| Native
+    Engine -.->|STORAGE_BACKEND=immudb| Immu
+    Engine -->|Transactional Query + Mirror Write| PG
 ```
 
-### Dual-Storage & Cryptographic Verification
+### 3.2 Pre-Commit Fail-Closed Query Lifecycle
 
-```mermaid
-flowchart LR
-    subgraph DualCommit ["Synchronized Dual-Commit"]
-        direction TB
-        Engine["VaultEngine"]
-        PG_Mirror[("PostgreSQL Mirror<br/>vault_audit.audit_logs")]
-        Ledger_Tree[("Cryptographic Merkle Tree<br/>(Native Merkle / immudb)")]
-
-        Engine -->|Relational Record| PG_Mirror
-        Engine -->|Cryptographic Append| Ledger_Tree
-    end
-
-    subgraph Verification ["Tamper Verification Engine"]
-        direction TB
-        Verifier["Cross-Verification Engine"]
-        Status{"Integrity Match?"}
-        Valid["Verified Untampered"]
-        Tamper["Tamper Alert"]
-
-        Verifier --> Status
-        Status -->|Hashes Match| Valid
-        Status -->|Discrepancy Detected| Tamper
-    end
-
-    PG_Mirror -.->|Read Stored Hash| Verifier
-    Ledger_Tree -.->|Read Merkle Root + Proof| Verifier
-```
-
-VaultDB couples two complementary storage technologies:
-1. **PostgreSQL Relational Mirror (`vault_audit.audit_logs`)**:
-   - Stores fast, indexable relational records with B-tree indexes for dashboard search, pagination, and multi-field filtering.
-   - Enforced by database-level triggers (`trg_no_update_delete_audit`) that reject `UPDATE`, `DELETE`, and `TRUNCATE` operations directly at the database engine.
-2. **Pluggable Cryptographic Merkle Ledger (`Native Merkle` or `immudb`)**:
-   - Commits each audit log entry into an append-only cryptographic Merkle tree.
-   - Every write calculates an RFC 6962 SHA-256 digest, advances the linear transaction height, and updates the certified state root hash.
-   - Provides mathematical $O(\log N)$ cryptographic inclusion proofs to verify any record's provenance and integrity.
-3. **Dual-Store Cross-Verification**:
-   - When an audit record is verified, the middleware fetches both copies (PostgreSQL relational record and cryptographic ledger entry).
-   - If an unauthorized out-of-band modification occurs in PostgreSQL, the Merkle root mismatch is detected immediately, displaying the altered fields side-by-side against the certified immutable truth.
-
----
-
-## 4. Native Cryptographic Merkle Tree Ledger
-
-To guarantee **universal portability** on any machine (macOS, Linux, and Windows) with zero required Docker containers or external `.exe` binaries, VaultDB features a custom, pure-Python cryptographic Merkle Tree engine:
-
-### 4.1 Cryptographic Design & Domain Separation
-Implemented in [`src/vault_db/core/merkle.py`](src/vault_db/core/merkle.py), the ledger implements a balanced binary Merkle tree architecture with RFC 6962 domain separation:
-- **Leaf Domain Separation**: Each audit entry is serialized into deterministic canonical JSON and hashed with a `0x00` byte prefix:
-  $$\text{LeafHash} = \text{SHA-256}(0\text{x}00 \parallel \text{PayloadBytes})$$
-- **Interior Node Domain Separation**: When combining child nodes, intermediate hashes are prefixed with `0x01`:
-  $$\text{ParentHash} = \text{SHA-256}(0\text{x}01 \parallel \text{LeftHash} \parallel \text{RightHash})$$
-  *Why Domain Separation?* Prepending distinct single-byte prefixes prevents **second preimage attacks**, mathematically guaranteeing that an attacker cannot pass off an intermediate branch node as a valid leaf payload.
-- **Tree Structure & Balancing**: Follows standard binary Merkle tree construction where odd-numbered leaf levels duplicate the final node to maintain complete binary tree geometry across arbitrary transaction heights.
-- **Startup Integrity & Checkpointing**: On system boot, `MerkleVault` re-hashes every audit entry from raw canonical JSON payload bytes to verify that stored leaf digests match disk content. Furthermore, it validates the loaded transaction count and computed root against `data/merkle_vault/ledger_state.json`, immediately flagging offline journal tampering, rollback, or file truncation.
-
-> [!NOTE]
-> **Trust Boundary & Threat Model Assumption**:
-> VaultDB detects unauthorized modification of stored audit records when the trusted checkpoint remains intact. Protection against an attacker with root administrative privileges who can simultaneously rewrite both the append-only ledger and the local checkpoint is outside the current implementation's threat model. In production environments, checkpoints can be anchored to an external timestamping service, remote append-only replica, or hardware security module (HSM).
-
-### 4.2 Logarithmic Inclusion Proofs ($O(\log N)$)
-When an auditor requests proof of a transaction, `MerkleTree.get_audit_path(index)` computes the exact list of sibling hashes (and traversal directions) necessary to reconstruct the current Merkle root:
-```python
-# Verify proof locally in O(log N) operations
-proof_valid = MerkleTree.verify_proof(leaf_hash, proof_path, current_root)
-```
-If even a single byte of the audit record was altered or backdated, the computed leaf hash changes, the proof traversal produces an invalid root, and the system raises a tamper alarm.
-
-### 4.3 High-Performance Append-Only Storage (`merkle_vault.py`)
-Implemented in [`src/vault_db/storage/merkle_vault.py`](src/vault_db/storage/merkle_vault.py):
-- **Append-Only Write-Ahead Log**: Stored on disk in `data/merkle_vault/audit_ledger.jsonl`. New transactions are appended atomically with file locks.
-- **Incremental State Journal**: Maintains `data/merkle_vault/ledger_state.json` recording the latest transaction counter (`tx_id`) and state root.
-- **Multi-Instance Concurrency Sync**: Uses file-offset tracking (`_sync_ledger`) so multiple web workers or test runners stay synchronized without lock contention.
-- **Full Drop-in Compatibility**: Implements identical duck-typed signatures as `ImmudbVault` (`append_audit_log`, `verify_audit_log`, `get_audit_logs`, `get_ledger_state`), allowing complete interchangeability.
-
-### 4.4 Pluggable Dual-Engine Configuration
-You can select the ledger backend in your `.env` configuration:
-
-```ini
-# Options: 'merkle' (default, pure Python), 'immudb' (enterprise daemon), or 'auto' (smart fallback)
-STORAGE_BACKEND=merkle
-```
-
-| Mode | Description | Requirements |
-| :--- | :--- | :--- |
-| **`merkle`** *(Default)* | Uses native pure-Python Merkle tree with RFC 6962 domain separation. Ultra-fast, zero external processes. | Python 3.10+ (Standard library `hashlib`) |
-| **`immudb`** | Routes ledger commits to an external immudb enterprise daemon over gRPC. | immudb running on port 3322 |
-| **`auto`** | Probes immudb daemon; if alive, uses immudb; if unavailable, seamlessly falls back to native Merkle. | None (auto-adapts) |
-
-#### How to Plug in immudb (Optional Enterprise Backend)
-VaultDB supports hot-swapping between the native Merkle ledger and immudb without changing any application code:
-1. **Start the immudb server**:
-   - On Windows: Run `.\bin\immudb.exe --dir data/immudb --port 3322 --pgsql-server=false --web-server=false`
-   - Via Docker: `docker-compose up -d immudb`
-2. **Update `.env`**:
-   ```ini
-   STORAGE_BACKEND=immudb
-   IMMUDB_HOST=127.0.0.1
-   IMMUDB_PORT=3322
-   IMMUDB_USER=immudb
-   IMMUDB_PASSWORD=immudb
-   IMMUDB_DATABASE=defaultdb
-   ```
-3. **Restart VaultDB**: Run `python server.py`. VaultDB's `VaultEngine` will automatically route all audit commits and cryptographic inclusion proofs through `ImmudbVault` over gRPC.
-
----
-
-## 5. Performance Benchmarks (Native vs. immudb)
-
-We evaluated VaultDB under sustained transactional load (1,000 queries) comparing our **Native Pure-Python Merkle Engine** against the **immudb Enterprise Daemon**. Both the **original baseline runs** and the **latest post-hardening benchmarks** are recorded separately below and in [`benchmarks/benchmark_results.json`](benchmarks/benchmark_results.json):
-
-### Original Submitted Baseline Benchmarks
-| Metric | Native RFC 6962 (`2026-11-27`) | immudb Run 1 (`1.5.0`) / Rerun (`1.9.5`) |
-| :--- | :---: | :---: |
-| **Throughput** | **22.01 queries/sec** (`45.43 s`) | `19.70` / `11.00` queries/sec |
-| **P50 Latency** | **42.44 ms** (`+41.80 ms` vs `0.64 ms` raw PG) | `49.70` / `83.28` ms |
-| **P95 Latency** | **73.62 ms** (P99: `93.60 ms`) | `145.80` / `168.16` ms |
-
-### Updated Post-Hardening Re-Run (`2026-12-01`)
-New benchmark results arrived after enabling true RFC 6962 splitting, mandatory HMAC-SHA256 entry signatures + atomic `state_hmac` checkpoints, DB-backed RBAC (`role_permissions`), lexical SQL parsing, PostgreSQL `FORCE ROW LEVEL SECURITY`, and transactional audit rollback:
-
-| Metric | Native RFC 6962 Ledger | immudb Enterprise Daemon (`1.9.5`) | Delta |
-| :--- | :---: | :---: | :---: |
-| **Throughput** | **48.79 queries/sec** (`20.50 s`) | 7.1 queries/sec (`141.78 s`) | **6.9x Higher Throughput** |
-| **P50 Latency** | **10.87 ms** (`+10.04 ms` vs `0.83 ms` raw PG) | 120.35 ms | **91.0% Latency Reduction** |
-| **P95 Latency** | **48.71 ms** | 234.13 ms | **79.2% Tail Reduction** |
-| **P99 Latency** | **223.93 ms** | 415.27 ms | **46.1% Lower P99** |
-| **Ledger TXs Committed** | **1,000** (`#20270 -> #21270`, Valid) | **1,000** (`#18154 -> #19154`, Valid) | Identical 100% Durability |
-
-> **Why did the new numbers shift?** On `new`, warmed PostgreSQL pooling and fast Python 3.12 local execution improved median throughput (`22.01 → 48.79 QPS`), while P99 tail latency rose (`93.60 → 223.93 ms`) due to atomic `state_hmac` checkpoint swaps and the intentionally preserved $O(N)$ whole-tree `_rebuild()` across ~21,270 leaves. On `main`, strict per-query JWT validation, PostgreSQL `role_permissions` + `FORCE RLS` checks, and synchronous pre-commit `immudb` gRPC dual-writes across 19,154+ transactions shifted throughput from `11.00 → 7.1 QPS`.
-
----
-
-### Query Lifecycle & Execution Sequence
+Every SQL statement routed through `/api/execute` or `VaultEngine.execute()` runs a deterministic fail-closed pipeline: denied operations are sealed into both stores before returning `HTTP 403`, and authorized PostgreSQL transactions only commit **after** the cryptographic ledger seal succeeds.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Client as Authenticated Client
-    participant Auth as Auth & Identity Engine
-    participant Engine as VaultEngine Middleware
-    participant Policy as Policy & Anomaly Engine
-    participant PG as PostgreSQL (Business DB)
-    participant Immu as immudb (Cryptographic Ledger)
+    actor Client as Authenticated Caller (JWT / API Key)
+    participant API as FastAPI Route (/api/execute)
+    participant Engine as VaultEngine
+    participant PG as PostgreSQL 16 (FORCE RLS + Triggers)
+    participant Ledger as MerkleVault / immudb
 
-    Client->>Auth: Request + JWT Cookie / Session
-    Auth->>Auth: Verify Signature & Derive Authenticated User + Role
-    Client->>Engine: Execute SQL Query
-    Engine->>Engine: Lexical inspection, extract actions, tables, sensitive columns
-    Engine->>Policy: Evaluate RBAC permissions & multi-statement check
+    Client->>API: POST /api/execute { query } + Bearer JWT
+    API->>Engine: Derive user & role server-side
+    Engine->>PG: Resolve active JIT grant in app_data.access_requests
+    Engine->>Engine: SQLParser.analyze() + RBACManager.check_authorization()
 
-    alt Access Denied / Policy Violation
-        Policy-->>Engine: Violation Detected (AccessDeniedError)
-        Engine->>Policy: Evaluate Anomaly Rules (e.g. Repeated Denials)
-        Engine->>Immu: append_audit_log(status="DENIED", anomalies)
-        Engine->>PG: write_audit_log(status="DENIED", immudb_log_id)
-        Engine-->>Client: 403 Forbidden + Human Explanation + Audit Reference
-    else Access Authorized
-        Policy-->>Engine: Authorized
-        Engine->>Policy: Apply Row-Level Security (RLS query rewrite for Customer)
-        Engine->>PG: Execute scoped query on ConnectionPool
-        PG-->>Engine: Raw Result Set
-        Engine->>Policy: Apply Dynamic Data Masking (SSN, Cards, Passwords)
-        Engine->>Policy: Evaluate Anomalies (Bulk Exfiltration, After-Hours)
-        Engine->>Immu: append_audit_log(status="SUCCESS", is_anomaly)
-        Immu-->>Engine: Transaction ID + SHA-256 Merkle Root
-        Engine->>PG: write_audit_log(status="SUCCESS", immudb_tx_id, immudb_tx_hash)
-        Engine-->>Client: Masked Tabular Results + Cryptographic Ledger Receipt
+    alt Multi-Statement / Policy Violation
+        Engine->>Ledger: append_audit_log(status="DENIED", masked_query, hmac_sig)
+        Engine->>PG: Mirror immutable DENIED entry to vault_audit.audit_logs
+        Engine-->>Client: HTTP 403 AccessDeniedError + Ledger Tx Receipt
+    else Authorized Execution
+        Engine->>Engine: apply_row_level_security() for customer role
+        Engine->>PG: BEGIN + set_config('app.current_user_email', 'app.current_user_role') + Execute SQL
+        PG-->>Engine: Raw rows + columns (on_before_commit callback)
+        Engine->>Engine: mask_tabular_results() + AnomalyDetector.evaluate()
+        Engine->>Ledger: append_audit_log(status="SUCCESS", is_sensitive, anomalies)
+        alt Ledger Commit Fails
+            Engine->>PG: ROLLBACK transaction (Fail-Closed)
+            Engine-->>Client: QueryExecutionError (Zero unlogged state)
+        else Ledger Seal Succeeds
+            Ledger-->>Engine: tx_id + Merkle Root Hash
+            Engine->>PG: COMMIT business tx + Mirror audit record
+            Engine-->>Client: HTTP 200 Masked Rows + Merkle Receipt
+        end
     end
 ```
 
----
+### 3.3 Relational Schema & Cross-Store Link
 
-## 6. Core Capabilities
-
-### Cryptographic Audit Ledger
-* **Dual-Commit Pipeline**: Every query attempt (both successful executions and rejected violations) is recorded in PostgreSQL and committed to an append-only cryptographic Merkle tree (Native RFC 6962 engine or immudb).
-* **Mathematical Inclusion Proofs**: Each audit entry produces a verifiable SHA-256 state root and linear transaction height. Auditors can independently verify cryptographic membership proofs directly in the web console or via API.
-* **Engine-Level Immutability**: PostgreSQL PL/pgSQL triggers in [`db/schema.sql`](db/schema.sql) reject direct `UPDATE`, `DELETE`, and `TRUNCATE` operations on `vault_audit.audit_logs`. If a DBA circumvents relational triggers out-of-band, the Merkle tree state flags the discrepancy with field-by-field verification diffs.
-
-### Role-Based Access Control (RBAC) & SQL Inspection Firewall
-* **Server-Derived Identity**: Client requests cannot dictate or override `app_user` or `user_role`. Identity is derived strictly server-side via RFC 7519 HS256 JWT tokens and salted PBKDF2 password hashing in [`src/vault_db/auth/`](src/vault_db/auth/).
-* **Rule-Based SQL Lexical Inspection & Injection Firewall**: Deterministic lexical tokenizer and validator in [`src/vault_db/core/parser.py`](src/vault_db/core/parser.py) extracts targets, actions (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `DDL:DROP`, `ALTER`), and sensitive attributes before execution.
-* **Injection Firewall**: Blocks stacked queries (multi-statement injection), CTE write attacks (`WITH x AS (DELETE ...) SELECT 1;`), `COPY PROGRAM`, and unprivileged privilege escalation (`SET ROLE`).
-
-### Tenant Isolation via Row-Level Security (RLS)
-* **Automatic Query Rewriting**: Customer queries are dynamically intercepted in [`src/vault_db/core/rls.py`](src/vault_db/core/rls.py) and constrained to personal account and transaction records at runtime.
-* **Strict Predicate Encapsulation**: Transparently injects tenant constraints into compound `WHERE` clauses and multi-branch `UNION` queries, preventing unauthorized tenant bypasses via `OR 1=1` injections.
-* **Cross-Tenant Violation Guard**: Explicit customer attempts to query foreign account numbers (`ACC-...`) or arbitrary user records are blocked with an immediate security denial and recorded into the ledger.
-
-### Dynamic In-Flight Data Masking
-* **In-Flight PII Redaction**: Automatically redacts sensitive identifiers (Social Security Numbers as `***-**-XXXX`, credit card numbers, CVVs, and passwords) in query responses via [`src/vault_db/core/masking.py`](src/vault_db/core/masking.py).
-* **Credential Secret Suppression**: Automatically strips security-critical credential columns (`password_hash`, `api_key`) from all tabular query results and Schema Explorer responses across all roles, preventing credential exfiltration while preserving server-side authentication.
-* **Masked Audit Trails**: Constants in SQL text are sanitized in both execution results and persistent audit logs, preventing PII leakage into compliance archives.
-
-### Behavioral Anomaly Detection Engine
-* **Unusual Bulk Data Access**: Flags non-admin queries attempting to retrieve large row counts (`>= 1,000` rows) exceeding baseline operational thresholds.
-* **Unusual After-Hours Access**: Flags employee or staff queries accessing sensitive customer financial records outside configured banking hours (`09:00 – 18:00 IST`). Customers accessing personal accounts 24/7 are exempt.
-* **Repeated Unauthorized Access**: Accumulates failed access attempts in a sliding time window (`>= 2` denials within 5 minutes) and updates cumulative violation tracking with cross-references to the audit ledger.
-* **Unusual Bulk Modification**: Flags high-impact `UPDATE` or `DELETE` statements affecting broad row sets (`>= 10` rows) without narrow primary key constraints.
-* **Slack Webhook Dispatcher**: Dispatches real-time Slack Block Kit alerts via [`src/vault_db/core/alerts.py`](src/vault_db/core/alerts.py) when critical anomalies are detected.
-
-### Just-in-Time (JIT) Temporary Privilege Elevation
-* **Self-Service Requests**: Employees and auditors can request temporary elevation (e.g. 1h, 12h, 24h) with mandatory business justifications via [`src/vault_db/api/routes/approvals.py`](src/vault_db/api/routes/approvals.py).
-* **Administrative Governance**: Administrators review, approve, reject, or immediately revoke active grants with one click.
-* **Automated Expiration**: Active grants automatically expire after the granted window, reverting the user to baseline privileges.
-
-### Audit-Grade Compliance PDF Reports
-* **Filtered Audit Exports**: Compliance officers can generate certified PDF reports filtered by time range (24h, 7d, 30d, all time), user identity, role, and execution status using [`src/vault_db/reports/pdf_generator.py`](src/vault_db/reports/pdf_generator.py).
-* **Cryptographic Evidence**: Reports include cryptographic state roots, transaction IDs, client IPs, execution durations, and tamper verification status suitable for regulatory audits.
-
----
-
-## 7. Threat Model & Defense Matrix
-
-| Threat Vector | Attack Scenario | VaultDB Defense Mechanism |
-| :--- | :--- | :--- |
-| **Rogue DBA / Insider Threat** | Attacker with database admin access executes `DELETE FROM audit_logs` or modifies past queries. | **Cryptographic Merkle Tree**: Immutable append-only ledger prevents alterations. PostgreSQL triggers reject direct table mutations. In-browser verification flags field-by-field diffs if the relational store is tampered with. |
-| **Client Identity Spoofing** | Adversary injects `{"user": "admin@bank.com"}` in query parameters. | **Server-Derived Identity**: User identity and permissions are resolved exclusively from cryptographic JWT signatures and secure password verification. Client declarations are ignored. |
-| **Stacked SQL Injection** | Malicious input attempts `SELECT 1; DROP TABLE app_data.accounts;`. | **Multi-Statement Injection Firewall**: Detects stacked statements and CTE write vectors; blocks execution before reaching PostgreSQL and logs a security violation. |
-| **PII Data Exfiltration** | Employee attempts to query unmasked customer SSNs or card numbers. | **Dynamic Data Masking**: In-flight regex masking redacts sensitive tokens (`***-**-XXXX`) in query results and sanitizes SQL constants in audit logs. |
-| **Cross-Tenant Snooping** | Retail customer attempts to query other customer account numbers. | **Row-Level Security (RLS)**: Enforces strict tenant boundary isolation by rewriting customer queries to filter on authenticated user ID only; safely wraps existing `WHERE` conditions and disallows `OR 1=1` or `UNION` filter bypasses. |
-| **Reconnaissance Probing** | Adversary probes non-existent tables or triggers repeated denials. | **Persistent Denial Auditing**: Every denial is sealed into the ledger; rapid repeated denials trigger behavioral security alerts. |
-
----
-
-## 8. Security Workstation Web Console
-
-VaultDB provides a unified dark-themed web workstation served at **`http://localhost:8000`**:
-
-* **Top Telemetry Stats Bar**: 4 real-time security telemetry cards (Total audited queries, Policy violations blocked, Flagged sensitive queries, Active temporary grants) stretched across the workstation header for instant operational visibility.
-* **1-Click User Identity Switching**: Seamless zero-friction persona switching between enterprise identities (Admin, Auditor, Employee, Customer) directly from the top navigation bar or the SQL Console persona bar without password entry forms.
-* **SQL Execution Console**: Interactive query editor with keyboard shortcuts (`Ctrl+Enter`), preset compliance and attack scenarios, execution latency metrics, and tabular result sets rendered with clean Indian Standard Time (`YYYY-MM-DD HH:MM:SS IST`) timestamps.
-* **Audit Ledger**: Complete historical query trail with multi-field search filtering, chronological sorting, and sticky pagination (`25`, `50`, `100`, `250` rows per page).
-* **Mathematical Proof Verification Modal**: Click **Verify Proof** on any ledger entry to view cryptographic SHA-256 state roots, transaction IDs, linear transaction heights, and live Merkle inclusion proofs proving database immutability.
-* **Schema Explorer**: Interactive table inspection and column structure discovery for PostgreSQL schemas with pagination, masked PII, and backend credential suppression (`password_hash`, `api_key` stripped; `status` omitted from `users` display).
-* **Security Center**:
-  - *Access Requests & Approvals*: Self-service temporary elevation submission, admin approval, and one-click revocation.
-  - *Security Alerts*: Real-time feed of detected behavioral anomalies with direct links (`#<ID>`) to the corresponding ledger record.
-* **Compliance Report Generator**: Direct PDF compliance generation with custom date windows (24h, 7d, 30d, all) and status filters.
-
----
-
-## 9. Installation & Setup Guide
-
-> For quick setup instructions, see [SETUP.md](SETUP.md).
-
-### 1-Command Universal Quickstart (Runs on Any Computer)
-VaultDB runs natively on **macOS, Linux, and Windows** with zero external binaries:
-```bash
-# Windows:
-run.bat
-
-# macOS / Linux:
-chmod +x run.sh && ./run.sh
-
-# Or direct Python:
-python scripts/quickstart.py
+```mermaid
+erDiagram
+    USERS ||--o{ ACCOUNTS : owns
+    ACCOUNTS ||--o{ TRANSACTIONS : records
+    USERS ||--o{ ACCESS_REQUESTS : submits
+    USERS {
+        int id PK
+        string email UK
+        string password_hash
+        string role
+        string api_key UK
+    }
+    ACCOUNTS {
+        int id PK
+        int user_id FK
+        string account_number UK
+        string ssn "enc:gcm: AES-256-GCM"
+        decimal balance
+    }
+    TRANSACTIONS {
+        int id PK
+        int account_id FK
+        decimal amount
+        string transaction_type
+        string status
+    }
+    ACCESS_REQUESTS {
+        int id PK
+        string user_email FK
+        string requested_role
+        string status
+        timestamptz expires_at
+    }
+    ROLE_PERMISSIONS {
+        string role PK
+        string table_name PK
+        string allowed_actions
+    }
+    AUDIT_LOGS {
+        int log_id PK
+        string app_user
+        string user_role
+        string action
+        string target_table
+        string query_text
+        string execution_status
+        int rows_affected
+        int immudb_tx_id
+        string immudb_tx_hash
+    }
 ```
-Open `http://localhost:8000` in your browser.
 
-### System Prerequisites
-| Component | Minimum Version | Notes |
-| :--- | :--- | :--- |
-| **Python** | 3.10+ (Recommended: 3.12) | Core middleware runtime |
-| **PostgreSQL** | 14+ (Recommended: 16) | Underlying relational database |
-| **Cryptographic Ledger** | Native (Built-in) / immudb 1.5+ | Native pure-Python RFC 6962 tree pre-installed; immudb optional |
-| **Git** | 2.30+ | Source code version control |
+### 3.4 Dual-Store Tamper Verification Flow
+
+```mermaid
+flowchart LR
+    Verify["GET /api/verify/{log_id}"] --> FetchLedger["Load Record + O(log N) Proof<br/>from MerkleVault / immudb"]
+    Verify --> FetchPG["Load Relational Mirror Row<br/>from vault_audit.audit_logs"]
+    FetchLedger --> MerkleCheck{"RFC 6962 Root &<br/>HMAC Signature Valid?"}
+    FetchLedger --> FieldDiff["Compare 6 Canonical Fields:<br/>app_user, query_text, execution_status,<br/>user_role, target_table, action"]
+    FetchPG --> FieldDiff
+    MerkleCheck -->|No| FailLedger["TAMPERED: Ledger Integrity FAIL"]
+    FieldDiff -->|Mismatch| FailMirror["TAMPERED: PostgreSQL Mirror Diff"]
+    MerkleCheck -->|Yes| OK1["Ledger Proof PASS"]
+    FieldDiff -->|Match| OK2["Mirror Match PASS"]
+```
 
 ---
 
-### Step-by-Step Installation
+## 4. Cryptographic & Mathematical Foundations
 
-#### 1. Clone Repository & Setup Virtual Environment
-```bash
-# Clone the repository
-git clone https://github.com/Sejal-hani/Vault_DB.git
-cd Vault_DB
+### 4.1 RFC 6962 Section 2.1.1 Domain-Separated Merkle Tree ([`core/merkle.py`](src/vault_db/core/merkle.py))
 
-# Create Python virtual environment
-python -m venv venv
+Each audit entry payload is serialized as sorted canonical JSON (`json.dumps(payload, sort_keys=True)`) and hashed with leaf domain prefix `0x00`:
 
-# Activate virtual environment
-# Windows PowerShell:
-.\venv\Scripts\Activate.ps1
-# Linux / macOS:
-# source venv/bin/activate
+$$\text{LeafHash}(d) = \text{SHA-256}\bigl(\texttt{0x00} \parallel d\bigr)$$
 
-# Upgrade package manager and install dependencies
-pip install --upgrade pip
-pip install -r requirements.txt
-```
+Internal nodes concatenate child digests prefixed with `0x01` to eliminate second-preimage ambiguity between leaves and interior nodes:
 
-#### 2. Environment Configuration (`.env`)
-Copy the environment template from [`.env.example`](.env.example) and verify your local settings:
-```bash
-cp .env.example .env
-```
-Ensure connection settings in [`.env`](.env.example) match your local environment:
-```ini
-# Storage Backend: 'merkle' (default, pure Python), 'immudb' (enterprise daemon), or 'auto'
-STORAGE_BACKEND=merkle
+$$\text{InternalHash}(L, R) = \text{SHA-256}\bigl(\texttt{0x01} \parallel L \parallel R\bigr)$$
 
-# PostgreSQL Relational Business Store
-POSTGRES_HOST=127.0.0.1
-POSTGRES_PORT=5432
-POSTGRES_DB=vaultdb
-POSTGRES_USER=vault_user
-POSTGRES_PASSWORD=vault123
+Unlike naive odd-node duplication (where `[A, B, C]` and `[A, B, C, C]` produce colliding roots), `MerkleTree` implements **strict RFC 6962 Section 2.1.1 binary splitting** using the largest power of two $k < n$ ($k = 2^{\lfloor \log_2(n - 1) \rfloor}$):
 
-# PostgreSQL Admin (for DDL, schema, and trigger setup)
-POSTGRES_ADMIN_USER=postgres
-POSTGRES_ADMIN_PASSWORD=postgres
+$$\text{MTH}(D[0:n]) = \begin{cases} \text{SHA-256}(\texttt{0x00} \parallel D[0]) & n = 1 \\ \text{SHA-256}\bigl(\texttt{0x01} \parallel \text{MTH}(D[0:k]) \parallel \text{MTH}(D[k:n])\bigr) & n > 1 \end{cases}$$
 
-# immudb Cryptographic Ledger (Optional: used when STORAGE_BACKEND=immudb or auto)
-IMMUDB_HOST=127.0.0.1
-IMMUDB_PORT=3322
-IMMUDB_USER=immudb
-IMMUDB_PASSWORD=immudb
-IMMUDB_DATABASE=defaultdb
+Inclusion proofs via `MerkleTree.get_audit_path(index)` emit $O(\log N)$ sibling hashes with explicit `"left"` / `"right"` directions verified deterministically in `MerkleTree.verify_proof(leaf_hash, proof, root)`.
 
-# Security & Encryption Keys
-SECRET_KEY=vlt_sec_8f93e2b10a4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=60
-```
+### 4.2 HMAC-SHA256 Entry & Checkpoint Sealing ([`storage/merkle_vault.py`](src/vault_db/storage/merkle_vault.py))
 
-#### 3. Initialize Database & Immutability Triggers
-Run the automated initialization script in [`scripts/init_databases.py`](scripts/init_databases.py) to establish database schemas from [`db/schema.sql`](db/schema.sql), immutability triggers, and seed demo enterprise accounts:
-```bash
-python scripts/init_databases.py
-```
+Every JSONL record in `data/merkle_vault/audit_ledger.jsonl` is authenticated with an HMAC-SHA256 signature keyed from `SECRET_KEY`, and checkpoints in `data/merkle_vault/ledger_state.json` are swapped atomically via temporary file + `os.replace` with a checkpoint MAC:
 
-#### 4. Start Services
+$$\sigma_{\text{entry}} = \text{HMAC-SHA256}\bigl(K,\ \text{CanonicalJSON}(\text{payload})\bigr), \qquad \sigma_{\text{state}} = \text{HMAC-SHA256}\bigl(K,\ \text{"\{tx\_id\}:\{root\}:\{req\_sig\_from\}"}\bigr)$$
 
-##### Option A: Native Zero-Dependency Mode (Default)
-```bash
-python server.py
-```
-*The native pure-Python Merkle tree activates automatically on port 8000. No external daemons required.*
+On startup and cross-process sync (`_load_ledger()` / `_sync_ledger()`), `MerkleVault` re-hashes disk payloads, validates entry HMACs, and cross-checks the recomputed root hash and leaf count against `ledger_state.json` to catch byte edits, truncated journals, or state rollbacks.
 
-##### Option B: Enterprise immudb Mode (Optional)
-```powershell
-# Terminal 1: Start immudb daemon
-.\bin\immudb.exe --dir data/immudb --port=3322
+> **Trust Boundary Note:** Within the same OS host, if a root attacker compromises `SECRET_KEY` and rewrites both local files simultaneously, local-only verification cannot detect forgery. Production deployments should ship periodic root hashes to an external RFC 3161 TSA, S3 Object Lock, or HSM.
 
-# Terminal 2: Start VaultDB with STORAGE_BACKEND=immudb
-python server.py
-```
+### 4.3 AES-256-GCM Envelope Encryption & Password Derivation ([`core/crypto.py`](src/vault_db/core/crypto.py), [`auth/security.py`](src/vault_db/auth/security.py))
 
-##### Option C: Docker Compose
-If you prefer running services in containers using [`docker-compose.yml`](docker-compose.yml):
-```bash
-docker compose up -d
-```
-
-Open **`http://localhost:8000`** in your browser to access the live dashboard.
+* **Column Encryption at Rest:** `ColumnEncryption` derives $K = \text{SHA-256}(\text{SECRET\_KEY})$, generates a fresh 96-bit random nonce $r \leftarrow \{0,1\}^{96}$ (`os.urandom(12)`), and stores authenticated ciphertexts as `enc:gcm:<base64(nonce || ciphertext || tag)>`.
+* **Password Hashing:** User passwords are salted with 16 random bytes and hashed using **PBKDF2-HMAC-SHA256** (`100,000` iterations) verified in constant time via `hmac.compare_digest`.
 
 ---
 
-## 10. Enterprise Personas & Access Control
+## 5. SQL Firewall, RBAC, RLS, Masking & Anomaly Engine
 
-### Pre-Configured Demo Personas
-VaultDB includes 4 pre-seeded enterprise banking personas available for instant 1-click identity switching in the dashboard:
+### 5.1 Pre-Execution SQL Firewall ([`core/parser.py`](src/vault_db/core/parser.py))
 
-| Role | Email Identity | Default Password | Permissions |
+`SQLParser.analyze()` tokenizes incoming queries with state-machine comment and string-literal handling (`'...'`, `"..."`, and PostgreSQL dollar-quoting `$tag$...$tag$`) before any query reaches PostgreSQL:
+* Extracts the SQL action verb (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `DDL:DROP`, `DDL:ALTER`, `DDL:CREATE`, `DDL:TRUNCATE`), target tables (including `JOIN` and comma-join `FROM a, b` lists), and sensitive column references (`ssn`, `password`, `api_key`, `secret`, `token`, `card`, `credit`, `pan`, `cvv`).
+* Rejects **multi-statement stacked injections** (`SELECT 1; DROP TABLE ...`), **data-modifying CTEs** (`WITH x AS (DELETE FROM app_data.accounts RETURNING *) SELECT * FROM x;`), **`COPY TO/FROM PROGRAM`**, and unprivileged **`SET ROLE` / `ALTER ROLE`** statements—while allowing semicolons and keywords inside quoted SQL literals.
+
+### 5.2 Enterprise Personas & Role-Based Access Control ([`core/rbac.py`](src/vault_db/core/rbac.py))
+
+| Role | Seeded Workstation Identity | Default Password | Scope & Privileges |
 | :--- | :--- | :--- | :--- |
-| **Admin** | `admin@bank.com` | `AdminPass123!` | Full read, write, DDL execution, access approvals, security alerts. |
-| **Auditor** | `compliance.lead@bank.com` | `AuditorPass123!` | Read-only ledger audit, proof verification, report generation, masked schema inspection. |
-| **Employee** | `john@bank.com` | `EmployeePass123!` | Standard business transactions, temporary elevation requests, masked PII. |
-| **Customer** | `alice@bank.com` | `CustomerPass123!` | Self-service banking, personal account access (RLS-scoped, masked PII). |
+| **`admin`** | `admin@bank.com` | `AdminPass123!` | Full `SELECT`/`INSERT`/`UPDATE`/`DELETE`/`DDL`, JIT approval governance, tamper demo, unmasked SSNs on `/api/execute` & Schema Explorer (credentials stripped). |
+| **`auditor`** | `compliance.lead@bank.com` | `AuditorPass123!` | Read-only across `users`, `accounts`, `transactions`, `audit_logs`, Merkle proof verification, PDF compliance exports, masked PII, JIT elevation requests. |
+| **`employee`** | `john@bank.com` | `EmployeePass123!` | `SELECT` on `accounts`; `SELECT`/`INSERT`/`UPDATE` on `transactions`; masked PII (`***-**-XXXX`); JIT elevation requests; denied `DELETE`, `DDL`, and `users`. |
+| **`customer`** | `alice@bank.com` | `CustomerPass123!` | Self-service `SELECT` on `accounts`, `transactions`, and own `audit_logs` scoped by dual-layer RLS; masked PII; denied cross-tenant queries and writes. |
+
+*Backwards-compatible `writer` and `reader` policy entries remain in [`DEFAULT_ROLE_PERMISSIONS`](src/vault_db/core/rbac.py) for API integration tests, and PostgreSQL triggers in [`db/schema.sql`](db/schema.sql) block `UPDATE`, `DELETE`, and `TRUNCATE` on `vault_audit.audit_logs` for all roles.*
+
+### 5.3 Dual-Layer Tenant Isolation (Python RLS + PostgreSQL `FORCE RLS`)
+
+1. **Python Query Rewriter ([`core/rls.py`](src/vault_db/core/rls.py)):** Pre-validates explicit account numbers (`ACC-...`) and `account_id` predicates, then parenthesizes existing conditions inside `WHERE (<existing>) AND (<tenant_scope>)` across every `UNION` branch so `OR 1=1` injections cannot bypass scoping.
+2. **Database-Level `FORCE ROW LEVEL SECURITY` ([`db/schema.sql`](db/schema.sql), [`storage/postgres.py`](src/vault_db/storage/postgres.py)):** Application connections run as `vault_user` (`NOSUPERUSER NOBYPASSRLS`) with transaction-local `set_config('app.current_user_email', ...)` and `set_config('app.current_user_role', ...)` enforced natively by PostgreSQL row policies on `app_data.accounts`, `app_data.transactions`, and `vault_audit.audit_logs`.
+
+### 5.4 Dynamic Data Masking & Behavioral Anomaly Engine
+
+* **In-Flight PII Masking ([`core/masking.py`](src/vault_db/core/masking.py)):** Masks SSNs (`***-**-XXXX`) for non-admins, masks payment card numbers (`****-****-****-XXXX`), unconditionally strips `password_hash` and `api_key` from query results and Schema Explorer, and sanitizes sensitive literals inside persisted audit logs.
+* **4 Behavioral Anomaly Rules ([`core/anomaly.py`](src/vault_db/core/anomaly.py)):**
+  1. **Unusual Bulk Data Access:** Non-permanent-admin `SELECT` retrieving or requesting `LIMIT >= 1,000` rows (`BULK_ROW_THRESHOLD`).
+  2. **Unusual After-Hours Access:** Internal staff or elevated users accessing sensitive tables outside `09:00 – 18:00 IST` (customers are exempt 24/7).
+  3. **Repeated Unauthorized Access:** `>= 2` denied queries by the same caller inside a `300s` sliding window (`DENIAL_THRESHOLD`).
+  4. **Unusual Bulk Modification:** Broad `UPDATE` / `DELETE` affecting `>= 10` rows (`BULK_MODIFICATION_THRESHOLD`).
+  Triggered anomalies dispatch Slack Block Kit webhooks when `SLACK_WEBHOOK_URL` is configured ([`core/alerts.py`](src/vault_db/core/alerts.py)).
 
 ---
 
-### Role-Based Access Control (RBAC) Matrix
+## 6. Reproducible Benchmarks & pgAudit Overhead Comparison
 
-| Resource / Action | Customer | Employee | Auditor | Admin |
+All 1,000-query mixed enterprise workloads (`scripts/benchmark_1000_queries.py`) execute authorized reads, transactional writes, customer RLS-scoped selects, RBAC policy denials, and PII-sensitive queries end-to-end against PostgreSQL 16. Both the **original submission baseline** and the **post-hardening rerun** are preserved separately in [`benchmarks/benchmark_results.json`](benchmarks/benchmark_results.json) and [`benchmarks/BENCHMARK_REPORT.md`](benchmarks/BENCHMARK_REPORT.md).
+
+### 6.1 Original Submission Baseline vs. Post-Hardening Rerun
+
+| Configuration | Workload | Total Time | Throughput | P50 Latency | P95 Latency | P99 Latency | Ledger Heights / Proof |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Raw PostgreSQL 16 (Initial Baseline)** | 500 mixed | `0.84 s` | `595.90 qps` | `0.64 ms` | `7.21 ms` | `8.03 ms` | Baseline (`0.00 ms` overhead) |
+| **VaultDB `new` Initial (`2026-11-27`)** | 1,000 mixed | `45.43 s` | `22.01 qps` | `42.44 ms` | `73.62 ms` | `93.60 ms` | `#15326 -> #16326` (Valid) |
+| **VaultDB `main` Run 1 (`immudb 1.5.0`)** | 1,000 mixed | `50.87 s` | `19.70 qps` | `49.70 ms` | `145.80 ms` | `159.67 ms` | `#72 -> #974` (Valid) |
+| **VaultDB `main` Rerun (`immudb 1.9.5`)** | 1,000 mixed | `90.92 s` | `11.00 qps` | `83.28 ms` | `168.16 ms` | `187.52 ms` | `#49 -> #1049` (Valid) |
+| **VaultDB `new` Post-Hardening (`2026-12-01`)** | 1,000 mixed | `20.50 s` | **`48.79 qps`** | **`10.87 ms`** | **`48.71 ms`** | `223.93 ms` | `#20270 -> #21270` (Valid) |
+| **VaultDB `main` Post-Hardening (`2026-12-01`)** | 1,000 mixed | `141.78 s` | `7.10 qps` | `120.35 ms` | `234.13 ms` | `415.27 ms` | `#18154 -> #19154` (Valid) |
+
+> **Why the post-hardening rerun differs:**
+> * On **`new`**, warmed PostgreSQL connection pooling and fast in-process Python 3.12 execution improved median throughput (`22.01 → 48.79 QPS`; `+10.04 ms` P50 overhead over a `0.83 ms` raw PostgreSQL baseline), while P99 tail latency rose (`93.60 → 223.93 ms`) due to atomic `state_hmac` checkpoint writes (`ledger_state.json`) and `MerkleTree._rebuild()` intentionally recomputing $O(N)$ internal hashes across ~21,270 leaves.
+> * On **`main`**, every query executes database-backed `role_permissions` lookups, transaction-local PostgreSQL `FORCE RLS` context (`set_config`), and synchronous pre-commit `immudb` gRPC dual-writes across 19,154+ records (`11.00 → 7.10 QPS`).
+
+### 6.2 Security Capability Matrix: VaultDB vs. PostgreSQL `pgAudit`
+
+| Security Capability / Metric | Raw PostgreSQL 16 | PostgreSQL + `pgAudit` | VaultDB (`immudb` on `main`) | VaultDB (`Native Merkle` on `new`) |
 | :--- | :---: | :---: | :---: | :---: |
-| `accounts:SELECT` | Allowed (RLS Scoped + Masked) | Allowed (Masked) | Allowed (Masked) | Allowed (Full Access) |
-| `accounts:INSERT/UPDATE/DELETE` | Denied | Denied | Denied | Allowed |
-| `transactions:SELECT` | Allowed (RLS Scoped) | Allowed | Allowed | Allowed |
-| `transactions:INSERT/UPDATE` | Denied | Allowed | Denied | Allowed |
-| `transactions:DELETE` | Denied | Denied | Denied | Allowed |
-| `users:SELECT` | Denied | Denied | Allowed (Secrets Stripped) | Allowed (Secrets Stripped) |
-| `users:INSERT/UPDATE/DELETE` | Denied | Denied | Denied | Allowed |
-| `audit_logs:SELECT` | Allowed (Own Scoped History) | Denied | Allowed (Full Ledger) | Allowed (Full Ledger) |
-| `audit_logs:UPDATE/DELETE/TRUNCATE` | **Blocked by Trigger** | **Blocked by Trigger** | **Blocked by Trigger** | **Blocked by Trigger** |
-| `DDL (DROP, ALTER, TRUNCATE)` | Denied | Denied | Denied | Allowed |
+| **Median Latency Overhead (P50)** | Baseline (`0.64–0.83 ms`) | `~0.5 – 1.0 ms` (`ExecutorRun_hook`) | `49.70–120.35 ms` | `+41.80 ms` init / `+10.04 ms` rerun |
+| **Cryptographic Merkle Proofs** | No | No | Yes (`immudb verifiedGet`) | Yes (RFC 6962 §2.1.1 + HMAC) |
+| **Immutable Append-Only Ledger** | No (Mutable) | No (Plaintext syslog/CSV) | Yes (`immudb` + PG triggers) | Yes (Sealed JSONL + PG triggers) |
+| **Pre-Execution Injection Firewall** | No | No (Logs after parse/exec) | Yes (Lexical + CTE + `COPY`) | Yes (Lexical + CTE + `COPY`) |
+| **Server-Derived Identity (Anti-Spoof)** | No | No (Trusts pool session) | Yes (HS256 JWT / PBKDF2 / Key) | Yes (HS256 JWT / PBKDF2 / Key) |
+| **Dynamic RLS & PII Masking** | Manual only | No | Yes (Python + `FORCE RLS` + GCM) | Yes (Python + `FORCE RLS` + GCM) |
+| **4-Rule Anomaly Alerts & Compliance PDF** | No | No | Yes (Slack + ReportLab PDF) | Yes (Slack + ReportLab PDF) |
 
 ---
 
-## 11. Automated Verification & Test Suite
+## 7. Security Workstation, API Reference & Python SDK
 
-VaultDB features an automated test suite containing **186 tests** in [`tests/`](tests/) covering adversarial vectors, cryptographic validation, database-level PostgreSQL RLS, and role enforcement:
+### 7.1 Dark-Mode Web Workstation (`http://localhost:8000`)
 
-```bash
-pytest tests/ -v
-```
+* **Top Telemetry Strip:** Live counts for Total Audited Queries, Policy Violations Blocked, Flagged Sensitive Queries, and Active Temporary Grants.
+* **SQL Console:** 1-click persona switcher (`Admin`, `Auditor`, `Employee`, `Customer`), downward-anchored **Security Scenario** selector (`18` compliance & threat presets), SQL editor (`Ctrl+Enter` execution), IST-formatted results, and Merkle receipt footer.
+* **Audit Ledger:** Single-row search & filter bar (free-text search, user filter, target table filter, status/PII sensitivity filter, and time window), sortable columns (`ID`, `Timestamp`, `User`), configurable pagination (`25`/`50`/`100`/`250`), and 1-click **Verify Proof** modal showing the RFC 6962 root, sealed JSON payload, and 6-column live mirror diff.
+* **Schema Explorer:** Paginated inspection of business and audit tables (`accounts`, `transactions`, `users`, `access_requests`, `audit_logs`) with PII masking for non-admins and credential suppression (`password_hash`, `api_key` stripped; `role_permissions` hidden from Schema Explorer).
+* **Security Center & Compliance Reports:** Self-service JIT access elevation submission (non-admin caller email enforced server-side), admin approve/reject/revoke controls, live behavioral alert feed linked by `#ID`, and ReportLab PDF generation (`24h`/`7d`/`30d`/all time, user, role, table, status).
 
-### Test Coverage Highlights
-* **100+ Adversarial SQL Vectors** ([`tests/test_attack_vectors.py`](tests/test_attack_vectors.py)): Multi-statement injection, CTE writes, `COPY PROGRAM`, `SET ROLE`, out-of-band schema drops, and comment truncation.
-* **Native Merkle Tree Engine** ([`tests/test_merkle_vault.py`](tests/test_merkle_vault.py)): RFC 6962 domain-separated hashing (`0x00`/`0x01`), $O(\log N)$ inclusion proof generation, disk journal replay, state recovery, and mathematical tamper detection.
-* **immudb Enterprise Verification** ([`tests/test_immudb.py`](tests/test_immudb.py)): SHA-256 state root consistency and tamper detection logic against external daemon.
-* **Engine Immutability Triggers**: Verification that direct `UPDATE`, `DELETE`, and `TRUNCATE` operations on `vault_audit.audit_logs` are rejected by PostgreSQL.
-* **Enterprise Security & Approvals** ([`tests/test_enterprise_security.py`](tests/test_enterprise_security.py)): Evaluation of bulk thresholds (`>= 1,000` rows), after-hours windows, repeated denial accumulation, temporary JIT elevation, PDF compliance export, credential secret suppression (`password_hash`, `api_key`), non-admin SSN masking, RLS query injection bypass prevention (compound predicates and `UNION` injection), and MerkleVault startup re-hashing and checkpointing.
-* **Tenant Isolation & Masking** ([`tests/test_rbac.py`](tests/test_rbac.py)): Customer row scoping and in-flight PII redaction.
+### 7.2 Core REST API Endpoints (`/api`)
 
----
+| Method & Endpoint | Auth / Role | Purpose |
+| :--- | :--- | :--- |
+| `POST /api/auth/login`, `POST /api/auth/demo-login/{persona}` | Public | Authenticate via email/password or switch workstation demo persona (`admin`, `auditor`, `employee`, `customer`). |
+| `POST /api/execute` | Authenticated | Run SQL through SQLParser -> RBAC -> RLS -> PostgreSQL -> Masking -> Anomaly -> Dual Ledger. |
+| `GET /api/logs`, `GET /api/stats` | Authenticated | Query filtered ledger history (`user`, `table`, `status`, `time_range`) and summary metrics. |
+| `GET /api/verify/{log_id}` | Authenticated | Cross-verify Merkle inclusion proof + HMAC signature + 6-column PostgreSQL mirror match. |
+| `POST /api/tamper-demo/simulate`, `POST /api/tamper-demo/restore/{log_id}` | `admin` only | Temporarily suspend mirror trigger to demonstrate tamper detection diff, then restore row from ledger truth. |
+| `GET /api/tables`, `GET /api/tables/{table_name}` | `admin` / `auditor` / `employee` | Schema Explorer discovery and paginated row inspection (`role_permissions` excluded). |
+| `GET /api/approvals`, `POST /api/approvals/request`, `POST /api/approvals/{id}/{action}` | Auth (`admin` to approve/revoke) | List, request, approve, reject, or revoke time-bounded JIT elevation grants. |
+| `GET /api/alerts/recent`, `GET /api/report/pdf`, `GET /api/health` | Auth / Public health | Retrieve anomaly alerts, download ReportLab compliance PDF, check subsystem health. |
 
-## 12. Practical Query & Compliance Examples
-
-### 12.1 Python SDK Integration
-Applications connect to VaultDB using the Python client SDK:
+### 7.3 Python Client SDK (`VaultClient`)
 
 ```python
 from src.vault_db import VaultClient
 
-# 1. Initialize client using authenticated credentials
 client = VaultClient(
-    base_url="http://localhost:8000",
+    base_url="http://127.0.0.1:8000",
     email="alice@bank.com",
-    password="CustomerPass123!"
+    password="CustomerPass123!",
 )
 
-# 2. Execute query (automatically scoped via RLS and masked for PII)
-response = client.execute_query("SELECT * FROM app_data.accounts;")
-print("Customer Accounts:", response["data"])
+# Executed via VaultEngine: RLS-scoped to Alice + SSNs redacted to ***-**-1123
+res = client.execute_query("SELECT account_number, name, ssn, balance FROM app_data.accounts;")
+print(res["data"])
 
-# 3. Retrieve cryptographic audit ledger entries
+# Retrieve latest ledger entries and verify Merkle inclusion + mirror integrity
 logs = client.get_audit_logs(limit=5)
-print("Latest Log ID:", logs[0]["id"])
-
-# 4. Verify cryptographic Merkle proof
 proof = client.verify_proof(log_id=logs[0]["id"])
-print("Cryptographically Verified:", proof["verified"])
+print("Verified:", proof["verified"], "| Root:", proof.get("state_root"))
 ```
 
 ---
 
-### 12.2 Real-World Compliance Scenario: "Who Accessed Customer #101's Records?"
+## 8. Installation, Quickstart & Test Reproduction
 
-When a compliance officer or regulator asks for proof of who accessed customer records, VaultDB answers the inquiry immediately:
+> Detailed configuration notes also live in [`SETUP.md`](SETUP.md) and [`.env.example`](.env.example).
 
-```sql
--- Compliance Officer Audit Query
-SELECT logged_at, app_user, user_role, action, query_text, execution_status
-FROM vault_audit.audit_logs
-WHERE target_table = 'accounts' AND query_text ILIKE '%101%'
-ORDER BY logged_at DESC;
+### Prerequisites
+* **Python 3.10+** (tested on Python `3.12.10`)
+* **PostgreSQL 14+** (PostgreSQL `16` recommended)
+* *(Optional)* **immudb 1.5–1.9.5** only when setting `STORAGE_BACKEND=immudb`
+
+### 1-Command Quickstart (Windows / macOS / Linux)
+```powershell
+# Windows:
+.\run.bat
+
+# macOS / Linux:
+chmod +x run.sh && ./run.sh
 ```
 
-**Audit Trail Output:**
-| Timestamp (IST) | User | Role | Action | Executed SQL Query | Status |
-| :--- | :--- | :--- | :--- | :--- | :---: |
-| `2026-10-22 14:45:10` | `john@bank.com` | `employee` | `SELECT` | `SELECT name, balance FROM app_data.accounts WHERE id = 101` | `SUCCESS` |
-| `2026-10-22 10:30:45` | `compliance.lead@bank.com` | `auditor` | `SELECT` | `SELECT * FROM app_data.accounts WHERE id = 101` | `SUCCESS` |
+### Manual Step-by-Step Setup & Verification
+```powershell
+# 1. Clone and enter repository
+git clone https://github.com/Sejal-hani/Vault_DB.git
+cd Vault_DB
+git checkout new
 
-> **Compliance Report Summary**: *"John accessed Customer #101's records 2 times total. Cryptographic Merkle inclusion proofs verified for regulatory delivery."*
+# 2. Create virtual environment & install dependencies
+python -m venv venv
+.\venv\Scripts\Activate.ps1       # Linux/macOS: source venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+
+# 3. Configure environment
+cp .env.example .env
+# Edit .env: set POSTGRES_HOST/PORT/DB/USER/PASSWORD, POSTGRES_ADMIN_*, and SECRET_KEY
+# STORAGE_BACKEND=merkle is active by default (no immudb daemon required)
+
+# 4. Initialize PostgreSQL schemas, RLS policies, triggers, and demo personas
+python scripts/init_databases.py
+
+# 5. Launch server at http://localhost:8000
+python server.py --port 8000
+```
+
+### Verification, Benchmarks & Report Generation
+```powershell
+# Full automated test suite (186 tests covering API, RBAC, RLS, MerkleVault, 111+ SQL attacks)
+.\venv\Scripts\python.exe -m pytest -q
+
+# Verify cryptographic integrity of the latest audit entries from CLI
+.\venv\Scripts\python.exe scripts/verify_integrity.py --limit 10
+
+# Run 1,000-query empirical benchmark
+.\venv\Scripts\python.exe scripts/benchmark_1000_queries.py
+
+# Regenerate PDF and Word engineering reports in docs/
+.\venv\Scripts\python.exe scripts/generate_pdf_report.py
+.\venv\Scripts\python.exe scripts/generate_docx_report.py
+```
 
 ---
 
-### 12.3 Dynamic In-Flight Data Masking Example
+## 9. Project Directory Structure
 
-When an employee queries customer accounts, sensitive PII attributes (e.g., SSN) are masked in real time, while sensitive credential columns are suppressed:
-
-**Input Query:**
-```sql
-SELECT name, account_number, ssn, balance FROM app_data.accounts LIMIT 1;
-```
-
-**Masked Result Set Returned to Employee:**
-| name | account_number | ssn | balance |
-| :--- | :--- | :--- | :--- |
-| Alice Smith | ACC-1001-US | `***-**-1234` | $54,200.00 |
-
----
-
-### 12.4 Immutable Audit Log Entry Structure
-
-Every intercepted query generates a cryptographically sealed JSON record stored in the append-only Merkle tree:
-
-```json
-{
-  "timestamp": "2026-10-22T10:30:45Z",
-  "user": "john@bank.com",
-  "role": "employee",
-  "query": "SELECT name, balance FROM app_data.accounts WHERE id = 101",
-  "action": "SELECT",
-  "table_accessed": "accounts",
-  "rows_affected": 1,
-  "execution_status": "SUCCESS",
-  "is_sensitive": false,
-  "immudb_tx_id": 582,
-  "immudb_tx_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-}
-```
-
----
-
-### 12.5 Policy Violation & Injection Denial Example
-
-When an unprivileged user or adversary attempts an unauthorized action (such as dropping a table or executing stacked statements), VaultDB blocks the operation before it reaches PostgreSQL:
-
-**Malicious Query Attempted by Employee:**
-```sql
-DROP TABLE app_data.accounts;
-```
-
-**HTTP 403 Response Delivered to Client:**
-```json
-{
-  "detail": "Access Denied: Role 'employee' is not permitted to execute 'DDL:DROP' on table 'accounts'.",
-  "audit_ref": {
-    "log_id": 1043,
-    "status": "DENIED",
-    "immudb_tx_id": 583
-  }
-}
-```
-*The violation is permanently sealed in the cryptographic ledger with status `DENIED`, ensuring complete forensic accountability.*
-
----
-
-## 13. Regulatory Compliance Mapping
-
-* **GDPR Article 30 (Records of Processing Activities)**: Maintains an immutable, unalterable log of every query accessing personal customer data.
-* **GDPR Article 15 (Right of Access / Subject Access Disclosure)**: Customers can view a certified audit of every internal employee, auditor, and automated service that accessed their personal records.
-* **HIPAA §164.312(b) (Audit Controls)**: Implements hardware-enforced and cryptographically verifiable mechanisms that record and examine database activity.
-* **PCI-DSS Requirement 10.2**: Automated audit trails for all administrative actions, access to cardholder data, and invalid logical access attempts.
-
----
-
-## 14. Project Directory Structure
-
-```
-Vault_DB/
+```text
+Vault_DB/ (branch: new)
+├── benchmarks/
+│   ├── BENCHMARK_REPORT.md             # Comparative latency, throughput, and pgAudit evaluation
+│   └── benchmark_results.json          # Recorded baseline (2026-11-27) & post-hardening (2026-12-01) JSON metrics
 ├── config/
 │   ├── __init__.py
-│   └── settings.py                     # Centralized Pydantic configuration & env validation
-├── data/                               # Local persistent storage (Merkle ledger & alerts buffer)
-│   ├── merkle_vault/                   # Native RFC 6962 append-only ledger & state journal
-│   └── immudb/                         # immudb storage directory (when daemon is active)
+│   └── settings.py                     # Pydantic configuration & .env validation
 ├── db/
-│   └── schema.sql                      # Database DDL, triggers, and immutability procedures
+│   └── schema.sql                      # Schemas (app_data, vault_audit), RLS policies & immutability triggers
 ├── docs/
-│   └── vault_db.txt                    # Academic syllabus & core requirements specification
-├── docker-compose.yml                  # Multi-container orchestration (PostgreSQL, immudb, VaultDB)
-├── Dockerfile                          # Production container image specification
-├── pyproject.toml                      # PEP 621 package metadata & project build configuration
-├── README.md                           # Master architectural and compliance documentation
-├── requirements.txt                    # Python runtime package dependencies
-├── server.py                           # Application web server entry point
-├── SETUP.md                            # Step-by-step installation & environment configuration
+│   ├── CSE3103_VaultDB_Report.docx     # Editable Word project report
+│   ├── CSE3103_VaultDB_Report.pdf      # Generated PDF project report
+│   └── vault_db.txt                    # CSE3103 functional & non-functional specification brief
 ├── scripts/
-│   ├── init_databases.py               # Database setup, schema generation & persona seeding
-│   ├── seed_transactions.py            # High-volume transactional data generator
-│   └── start_services.py               # Standalone daemon process launcher
-├── src/
-│   └── vault_db/
-│       ├── __init__.py
-│       ├── vault_client.py             # VaultDB Python Client SDK
-│       ├── api/                        # FastAPI Web Layer
-│       │   ├── app.py                  # Application factory, CORS, static mounting & lifecycle
-│       │   ├── dependencies.py         # Shared engine singleton & serialization utilities
-│       │   ├── models.py               # Pydantic request & response schemas
-│       │   └── routes/                 # Modular Domain APIRouters
-│       │       ├── __init__.py         # Router aggregation under /api prefix
-│       │       ├── alerts.py           # Behavioral anomaly alert endpoints
-│       │       ├── approvals.py        # Temporary privilege elevation workflow
-│       │       ├── audit.py            # Audit ledger, Merkle proof verification & tables
-│       │       ├── auth.py             # User login, persona demos, session lifecycle
-│       │       └── query.py            # SQL query execution with zero-trust RBAC
-│       ├── auth/                       # Security & Identity Modules
-│       │   ├── dependencies.py         # Server-derived authentication dependencies
-│       │   ├── jwt_handler.py          # RFC 7519 HS256 token encoding/decoding
-│       │   └── security.py             # Salted PBKDF2 password hashing & token utilities
-│       ├── core/                       # Core Security & Governance Engines
-│       │   ├── alerts.py               # Slack Block Kit notification dispatcher
-│       │   ├── anomaly.py              # Behavioral anomaly detector (bulk, off-hours, denials)
-│       │   ├── approval.py             # Just-in-Time temporary elevation manager
-│       │   ├── crypto.py               # AES-256-GCM column encryption utilities
-│       │   ├── engine.py               # VaultEngine middleware orchestrator
-│       │   ├── masking.py              # In-flight PII masking engine (SSN, cards, passwords)
-│       │   ├── merkle.py               # Binary Merkle tree with RFC 6962 domain separation
-│       │   ├── parser.py               # Rule-based SQL lexical inspection & injection firewall
-│       │   ├── rbac.py                 # Role-based access control engine
-│       │   └── rls.py                  # Row-level security dynamic query rewriter
-│       ├── reports/                    # Compliance Reporting
-│       │   └── pdf_generator.py        # Certified PDF compliance report generator
-│       └── storage/                    # Database Connectors & Interfaces
-│           ├── immudb_vault.py         # immudb enterprise gRPC adapter
-│           ├── merkle_vault.py         # Native Merkle tree storage engine with state checkpointing
-│           └── postgres.py             # PostgreSQL ConnectionPool interface
-├── static/                             # Frontend Web Console Assets
-│   ├── css/
-│   │   └── style.css                   # Enterprise dark-themed workstation stylesheet
-│   └── js/
-│       └── app.js                      # Modular single-page application client logic
+│   ├── benchmark_1000_queries.py       # High-volume 1,000-query benchmark runner
+│   ├── generate_docx_report.py         # Word (.docx) technical report generator
+│   ├── generate_pdf_report.py          # ReportLab PDF technical report generator
+│   ├── init_databases.py               # Schema, RLS policy, trigger & persona initializer
+│   ├── quickstart.py                   # Interactive cross-platform setup launcher
+│   ├── start_services.py               # Service orchestrator
+│   └── verify_integrity.py             # CLI ledger + mirror integrity auditor
+├── src/vault_db/
+│   ├── __init__.py
+│   ├── vault_client.py                 # Authenticated Python Client SDK
+│   ├── api/
+│   │   ├── app.py                      # FastAPI app factory, CORS, static mount & lifespan
+│   │   ├── dependencies.py             # Engine singleton & serialization helpers
+│   │   ├── models.py                   # Pydantic request/response schemas
+│   │   └── routes/
+│   │       ├── __init__.py             # /api router aggregation
+│   │       ├── alerts.py               # Behavioral security alerts API
+│   │       ├── approvals.py            # JIT privilege request/approve/reject/revoke API
+│   │       ├── audit.py                # Logs, RFC 6962 verification, tamper simulation, PDF & Schema Explorer
+│   │       ├── auth.py                 # JWT login, password verification & demo-login endpoints
+│   │       └── query.py                # Zero-trust /api/execute SQL execution route
+│   ├── auth/
+│   │   ├── dependencies.py             # Server-derived user resolution (Bearer JWT / API key)
+│   │   ├── jwt_handler.py              # RFC 7519 HS256 token creation & validation
+│   │   └── security.py                 # PBKDF2-HMAC-SHA256 hashing & secret utilities
+│   ├── core/
+│   │   ├── alerts.py                   # Slack Block Kit webhook alert dispatcher
+│   │   ├── anomaly.py                  # 4-rule behavioral anomaly detector
+│   │   ├── approval.py                 # JIT temporary role elevation manager
+│   │   ├── crypto.py                   # AES-256-GCM column encryption & HMAC-SHA256 payload signing
+│   │   ├── engine.py                   # VaultEngine pre-commit fail-closed pipeline orchestrator
+│   │   ├── masking.py                  # SSN, payment card, and secret column redaction
+│   │   ├── merkle.py                   # Pure-Python RFC 6962 Section 2.1.1 binary Merkle tree
+│   │   ├── parser.py                   # State-machine lexical SQL tokenizer & injection firewall
+│   │   ├── rbac.py                     # DB-backed RBAC policy manager
+│   │   └── rls.py                      # Parenthesized UNION-safe tenant RLS rewriter
+│   ├── reports/
+│   │   └── pdf_generator.py            # ReportLab compliance PDF exporter with Merkle root
+│   └── storage/
+│       ├── immudb_vault.py             # Hot-swappable immudb gRPC ledger adapter
+│       ├── merkle_vault.py             # Default JSONL + HMAC-sealed checkpoint Merkle storage
+│       └── postgres.py                 # psycopg3 ConnectionPool + transaction-local RLS context
+├── static/
+│   ├── css/style.css                   # Dark workstation theme & downward-anchored scenario picker
+│   └── js/app.js                       # Single-page workstation controller
 ├── templates/
-│   └── index.html                      # Security workstation management interface
-└── tests/                              # Comprehensive Automated Test Suite
-    ├── test_api.py                     # REST API integration tests
-    ├── test_attack_vectors.py          # 100+ Adversarial SQL injection & exploit tests
-    ├── test_enterprise_security.py     # Enterprise RBAC, RLS, JIT approvals & PDF tests
-    ├── test_immudb.py                  # immudb enterprise adapter tests
-    ├── test_merkle_vault.py            # Native Merkle tree & inclusion proof tests
-    └── test_rbac.py                    # Role-based access control permission tests
+│   └── index.html                      # Security Workstation UI (SQL Console, Ledger, Schema, Security Center, Reports)
+├── tests/
+│   ├── test_api.py                     # End-to-end FastAPI endpoint & auth tests
+│   ├── test_attack_vectors.py          # 111 adversarial SQL attack strings + crypto/trigger tests
+│   ├── test_enterprise_security.py     # DB-level RLS, transactional rollback, masking, JIT & PDF tests
+│   ├── test_immudb.py                  # immudb verified operations tests
+│   ├── test_merkle_vault.py            # RFC 6962 Merkle tree, HMAC tamper & checkpoint recovery tests
+│   └── test_rbac.py                    # RBAC permission matrix & tokenizer tests
+├── .env.example
+├── docker-compose.yml
+├── Dockerfile
+├── pyproject.toml
+├── requirements.txt
+├── run.bat
+├── run.sh
+├── server.py
+├── SETUP.md
+└── README.md
 ```
