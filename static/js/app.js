@@ -1485,12 +1485,12 @@
       countEl.innerText = pending.length;
 
       if (pending.length > 0) {
-        panel.style.display = 'block';
+        panel.style.display = 'flex';
         listEl.innerHTML = pending.map(r => {
           const rawName = (r.user_email || '').split('@')[0] || r.user_email || 'User';
           const duration = r.duration_hours ? `${r.duration_hours}h` : '24h';
           return `
-            <div style="background: #18181b; border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+            <div style="background: #18181b; border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;">
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span style="font-weight: 700; color: #ffffff; font-size: 13px;">${escapeHtml(rawName)}</span>
                 <span style="background: #27272a; color: #a1a1aa; padding: 2px 6px; border-radius: 4px; font-size: 10.5px; font-family: var(--font-mono); font-weight: 600;">${duration}</span>
