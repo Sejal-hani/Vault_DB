@@ -12,9 +12,9 @@ VaultDB runs natively on **Windows, macOS, and Linux** with zero external daemon
 [![Tests](https://img.shields.io/badge/Test%20Suite-186%20Passed-success)](tests/)
 [![Release](https://img.shields.io/badge/Release-vaultdb--new-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
 
-### Repository Branches & Official Releases
-* **Native RFC 6962 Branch (`new`):** [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new) — Pure-Python RFC 6962 Merkle ledger (`STORAGE_BACKEND=merkle`) + hot-swappable immudb support.
-* **Enterprise Daemon Branch (`main`):** [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main) — External `immudb` Merkle daemon over gRPC (`:3322`).
+### Official Releases & Production Branches
+* **Main Branch (VaultDB with immudb Ledger): [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)** — Latest `main` release delivering enterprise `immudb` gRPC cryptographic ledger sealing (`:3322`), strict server-derived JWT/API-key auth, PostgreSQL `FORCE ROW LEVEL SECURITY`, fail-closed pre-commit parity, and all `172` automated verification tests passing.
+* **New Branch (VaultDB with Custom Merkle Tree): [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)** — Latest `new` release delivering our zero-dependency pure-Python **RFC 6962 Section 2.1.1** Merkle ledger with HMAC-SHA256 entry/checkpoint sealing (`STORAGE_BACKEND=merkle`, `48.79 QPS` / `10.87 ms` P50), hot-swappable `immudb` support, generated technical reports (`docs/`), and all `186` automated tests passing.
 
 ---
 
