@@ -6,7 +6,7 @@ from src.vault_db.storage.immudb_vault import ImmudbVault
 
 
 def test_immudb_verified_operations():
-    vault = ImmudbVault()
+    vault = ImmudbVault(key_prefix="test:audit:log:", counter_key=b"test:audit:counter")
 
     # 1. State check
     initial_state = vault.get_ledger_state()
