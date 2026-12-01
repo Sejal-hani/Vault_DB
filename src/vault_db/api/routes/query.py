@@ -85,12 +85,12 @@ async def execute_query(
             sensitive_fields=analysis.sensitive_fields_found,
             immudb_log_id=rec.get("id"),
             immudb_tx_id=rec.get("immudb_tx_id"),
-            immudb_verified=rec.get("immudb_verified", True),
+            immudb_verified=bool(rec.get("immudb_verified", False)),
             immudb_tx_hash=rec.get("immudb_tx_hash"),
             log_id=rec.get("id"),
             tx_id=rec.get("immudb_tx_id") or rec.get("tx_id"),
             ledger_tx_id=rec.get("immudb_tx_id") or rec.get("tx_id"),
-            ledger_verified=rec.get("immudb_verified", True),
+            ledger_verified=bool(rec.get("immudb_verified", False)),
             ledger_tx_hash=rec.get("immudb_tx_hash"),
         )
     except QueryExecutionError as qe:
@@ -104,12 +104,12 @@ async def execute_query(
             sensitive_fields=analysis.sensitive_fields_found,
             immudb_log_id=rec.get("id"),
             immudb_tx_id=rec.get("immudb_tx_id"),
-            immudb_verified=rec.get("immudb_verified", True),
+            immudb_verified=bool(rec.get("immudb_verified", False)),
             immudb_tx_hash=rec.get("immudb_tx_hash"),
             log_id=rec.get("id"),
             tx_id=rec.get("immudb_tx_id") or rec.get("tx_id"),
             ledger_tx_id=rec.get("immudb_tx_id") or rec.get("tx_id"),
-            ledger_verified=rec.get("immudb_verified", True),
+            ledger_verified=bool(rec.get("immudb_verified", False)),
             ledger_tx_hash=rec.get("immudb_tx_hash"),
         )
     except Exception as ex:

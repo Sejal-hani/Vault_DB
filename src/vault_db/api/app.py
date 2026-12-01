@@ -35,13 +35,13 @@ def create_app() -> FastAPI:
         openapi_url=None,
     )
 
-    # CORS configuration
+    # CORS configuration (explicitly restricted to configured local/trusted origins)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=settings.CORS_ORIGINS,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-API-Key"],
     )
 
     # Include modular API router

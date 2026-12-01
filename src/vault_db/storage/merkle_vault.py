@@ -50,16 +50,113 @@ class MerkleVault:
         self._tamper_detected: bool = False
         self._truncation_detected: bool = False
         self._tampered_entries: List[int] = []
+        self._require_signatures_from_id: int = 1
         self._load_ledger()
 
     def _ensure_connected(self) -> None:
         """Interface compatibility method for duck typing with ImmudbVault."""
         pass
 
+    @staticmethod
+    def _state_signature_payload(tx_id: int, root_hash: str, req_sig_from: int) -> bytes:
+        """Canonical byte string signed by ledger_state.json HMAC."""
+        return f"{tx_id}:{root_hash}:{req_sig_from}".encode("utf-8")
+
+    def _validate_disk_entry(self, entry: Dict[str, Any], default_id: int) -> str:
+        """
+        Validates a JSONL disk entry's payload hash and HMAC signature,
+        recording any detected tampering and returning the canonical leaf hash.
+        """
+        from src.vault_db.core.crypto import verify_signature
+
+        entry_id = entry.get("id", default_id)
+        payload = entry.get("payload")
+        if payload:
+            payload_bytes = json.dumps(payload, sort_keys=True).encode("utf-8")
+            computed_hash = MerkleTree.hash_leaf(payload_bytes)
+            stored_hash = entry.get("leaf_hash")
+            if stored_hash and computed_hash != stored_hash:
+                logger.error(
+                    f"CRITICAL: Integrity failure at log #{entry_id}: "
+                    f"stored={stored_hash}, computed={computed_hash}"
+                )
+                self._tamper_detected = True
+                self._tampered_entries.append(entry_id)
+
+            stored_sig = entry.get("signature")
+            if stored_sig:
+                if not verify_signature(payload_bytes, stored_sig):
+                    logger.error(f"CRITICAL: Invalid HMAC signature at log #{entry_id}!")
+                    self._tamper_detected = True
+                    self._tampered_entries.append(entry_id)
+            elif isinstance(entry_id, int) and entry_id >= self._require_signatures_from_id:
+                logger.error(f"CRITICAL: Missing required HMAC signature at log #{entry_id}!")
+                self._tamper_detected = True
+                self._tampered_entries.append(entry_id)
+
+            return computed_hash
+
+        if entry.get("leaf_hash"):
+            return entry["leaf_hash"]
+
+        payload_copy = {k: v for k, v in entry.items() if k not in ("leaf_hash", "root_hash", "tx_id", "signature")}
+        payload_bytes = json.dumps(payload_copy, sort_keys=True).encode("utf-8")
+        return MerkleTree.hash_leaf(payload_bytes)
+
+    def _verify_checkpoint_file(self, expected_count: int, current_root: str) -> bool:
+        """Verifies persisted ledger_state.json against truncation, root divergence, and HMAC forgery."""
+        if not self.state_file.exists():
+            return expected_count == 0
+
+        from src.vault_db.core.crypto import verify_signature
+
+        try:
+            with open(self.state_file, "r", encoding="utf-8") as sf:
+                saved_state = json.load(sf)
+        except Exception as e:
+            logger.error(f"CRITICAL: Could not parse persisted checkpoint state: {e}")
+            self._tamper_detected = True
+            return False
+
+        saved_tx = saved_state.get("tx_id", 0)
+        saved_root = saved_state.get("root_hash")
+        req_sig_from = saved_state.get("require_signatures_from_id", self._require_signatures_from_id)
+        saved_hmac = saved_state.get("state_hmac")
+
+        if saved_hmac:
+            sig_payload = self._state_signature_payload(saved_tx, str(saved_root or ""), req_sig_from)
+            if not verify_signature(sig_payload, saved_hmac):
+                logger.error("CRITICAL: Checkpoint ledger_state.json HMAC signature verification failed!")
+                self._tamper_detected = True
+                return False
+        elif expected_count > 0 and req_sig_from <= 1:
+            logger.error("CRITICAL: Missing state_hmac on signed-era ledger_state.json!")
+            self._tamper_detected = True
+            return False
+
+        if expected_count < saved_tx:
+            logger.error(
+                f"CRITICAL: Ledger journal truncation detected! "
+                f"Persisted checkpoint expected at least {saved_tx} records, but only {expected_count} found on disk."
+            )
+            self._truncation_detected = True
+            self._tamper_detected = True
+            return False
+
+        if expected_count == saved_tx and saved_root and current_root != saved_root:
+            logger.error(
+                f"CRITICAL: Ledger state root divergence detected! "
+                f"Recomputed root: {current_root}, Checkpoint root: {saved_root}"
+            )
+            self._tamper_detected = True
+            return False
+
+        return True
+
     def _sync_ledger(self) -> None:
         """
         Incrementally reads any new ledger entries appended by other processes or instances.
-        Recomputes cryptographic leaf hashes to verify payload integrity in transit.
+        Recomputes cryptographic leaf hashes and verifies HMAC signatures in transit.
         """
         if not self.ledger_file.exists():
             return
@@ -79,29 +176,11 @@ class MerkleVault:
                             continue
                         try:
                             entry = json.loads(line)
-                            payload = entry.get("payload")
-                            if payload:
-                                payload_bytes = json.dumps(payload, sort_keys=True).encode("utf-8")
-                                computed_hash = MerkleTree.hash_leaf(payload_bytes)
-                                stored_hash = entry.get("leaf_hash")
-                                if stored_hash and computed_hash != stored_hash:
-                                    logger.error(
-                                        f"CRITICAL: Integrity failure on sync at log #{entry.get('id')}: "
-                                        f"stored={stored_hash}, computed={computed_hash}"
-                                    )
-                                    self._tamper_detected = True
-                                    self._tampered_entries.append(entry.get("id"))
-                                leaf_hash = computed_hash
-                            elif entry.get("leaf_hash"):
-                                leaf_hash = entry.get("leaf_hash")
-                            else:
-                                payload_copy = {k: v for k, v in entry.items() if k not in ("leaf_hash", "root_hash", "tx_id")}
-                                payload_bytes = json.dumps(payload_copy, sort_keys=True).encode("utf-8")
-                                leaf_hash = MerkleTree.hash_leaf(payload_bytes)
-
+                            leaf_hash = self._validate_disk_entry(entry, self._counter + 1)
                             self._tree.append_leaf(leaf_hash)
                             self._counter = max(self._counter, entry.get("id", self._counter + 1))
-                        except Exception:
+                        except Exception as parse_err:
+                            logger.warning(f"Skipping malformed synced ledger line: {parse_err}")
                             continue
                     self._file_offset = f.tell()
         except Exception as e:
@@ -111,9 +190,22 @@ class MerkleVault:
         """
         Reads existing transaction records from append-only storage and
         reconstructs the Merkle tree state root in memory.
-        Enforces strict cryptographic payload re-hashing and checkpoint state validation
-        to detect offline disk tampering or journal truncation.
+        Enforces strict payload re-hashing, HMAC verification, and signed checkpoint validation.
         """
+        self._tamper_detected = False
+        self._truncation_detected = False
+        self._tampered_entries = []
+
+        if self.state_file.exists():
+            try:
+                saved = json.loads(self.state_file.read_text(encoding="utf-8"))
+                self._require_signatures_from_id = int(saved.get("require_signatures_from_id", 1))
+            except Exception as exc:
+                logger.warning(f"Could not read require_signatures_from_id from checkpoint: {exc}")
+                self._require_signatures_from_id = 1
+        else:
+            self._require_signatures_from_id = 1
+
         leaf_hashes: List[str] = []
         count: int = 0
 
@@ -125,26 +217,7 @@ class MerkleVault:
                         continue
                     try:
                         entry = json.loads(line)
-                        payload = entry.get("payload")
-                        if payload:
-                            payload_bytes = json.dumps(payload, sort_keys=True).encode("utf-8")
-                            computed_hash = MerkleTree.hash_leaf(payload_bytes)
-                            stored_hash = entry.get("leaf_hash")
-                            if stored_hash and computed_hash != stored_hash:
-                                logger.error(
-                                    f"CRITICAL: Offline tampering detected at log #{entry.get('id', count+1)}! "
-                                    f"Stored hash: {stored_hash}, Computed: {computed_hash}"
-                                )
-                                self._tamper_detected = True
-                                self._tampered_entries.append(entry.get("id", count + 1))
-                            leaf_hash = computed_hash
-                        elif entry.get("leaf_hash"):
-                            leaf_hash = entry.get("leaf_hash")
-                        else:
-                            payload_copy = {k: v for k, v in entry.items() if k not in ("leaf_hash", "root_hash", "tx_id")}
-                            payload_bytes = json.dumps(payload_copy, sort_keys=True).encode("utf-8")
-                            leaf_hash = MerkleTree.hash_leaf(payload_bytes)
-
+                        leaf_hash = self._validate_disk_entry(entry, count + 1)
                         leaf_hashes.append(leaf_hash)
                         count = max(count, entry.get("id", count + 1))
                     except Exception as e:
@@ -165,33 +238,11 @@ class MerkleVault:
                     pg_res, _, _ = pg.execute_query("SELECT MAX(log_id) FROM vault_audit.audit_logs;")
                     if pg_res and pg_res[0] and pg_res[0][0]:
                         count = max(count, int(pg_res[0][0]))
-            except Exception:
-                pass
+            except Exception as pg_err:
+                logger.debug(f"PostgreSQL log_id alignment skipped during MerkleVault load: {pg_err}")
 
         self._counter = count
-
-        # Cross-validate against persisted checkpoint state to detect offline truncation or root divergence
-        if self.state_file.exists():
-            try:
-                with open(self.state_file, "r", encoding="utf-8") as sf:
-                    saved_state = json.load(sf)
-                    saved_tx = saved_state.get("tx_id", 0)
-                    saved_root = saved_state.get("root_hash")
-                    if count < saved_tx:
-                        logger.error(
-                            f"CRITICAL: Ledger journal truncation detected! "
-                            f"Persisted checkpoint expected at least {saved_tx} records, but only {count} found on disk."
-                        )
-                        self._truncation_detected = True
-                        self._tamper_detected = True
-                    elif count == saved_tx and saved_root and self._tree.get_root() != saved_root:
-                        logger.error(
-                            f"CRITICAL: Ledger state root divergence detected! "
-                            f"Recomputed root: {self._tree.get_root()}, Checkpoint root: {saved_root}"
-                        )
-                        self._tamper_detected = True
-            except Exception as e:
-                logger.warning(f"Could not verify persisted checkpoint state: {e}")
+        self._verify_checkpoint_file(count, self._tree.get_root())
 
         logger.info(
             f"MerkleVault active: {self._counter} records loaded. "
@@ -200,10 +251,16 @@ class MerkleVault:
         )
 
     def _persist_state(self) -> None:
-        """Writes current ledger state metadata to disk."""
+        """Writes current ledger state metadata and HMAC seal to disk."""
+        from src.vault_db.core.crypto import sign_payload
+
+        root = self._tree.get_root()
+        sig_payload = self._state_signature_payload(self._counter, root, self._require_signatures_from_id)
         state_data = {
             "tx_id": self._counter,
-            "root_hash": self._tree.get_root(),
+            "root_hash": root,
+            "require_signatures_from_id": self._require_signatures_from_id,
+            "state_hmac": sign_payload(sig_payload),
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "database": "native_merkle_ledger",
         }
@@ -334,17 +391,20 @@ class MerkleVault:
             target_index: int = -1
 
             if self.ledger_file.exists():
+                valid_idx = 0
                 with open(self.ledger_file, "r", encoding="utf-8") as f:
-                    for idx, line in enumerate(f):
+                    for line in f:
                         if not line.strip():
                             continue
                         try:
                             entry = json.loads(line)
                             if entry.get("id") == log_id:
                                 target_entry = entry
-                                target_index = idx
+                                target_index = valid_idx
                                 break
+                            valid_idx += 1
                         except Exception:
+                            valid_idx += 1
                             continue
 
             if not target_entry:
@@ -364,23 +424,39 @@ class MerkleVault:
             stored_leaf_hash = target_entry.get("leaf_hash")
             stored_signature = target_entry.get("signature")
 
-            signature_valid = True
+            from src.vault_db.core.crypto import verify_signature
             if stored_signature:
-                from src.vault_db.core.crypto import verify_signature
                 signature_valid = verify_signature(payload_bytes, stored_signature)
+            elif log_id >= self._require_signatures_from_id:
+                signature_valid = False
+            else:
+                signature_valid = True
 
             index = target_index if target_index >= 0 else (log_id - 1)
             proof = self._tree.get_audit_path(index)
             current_root = self._tree.get_root()
 
-            # Mathematically verify inclusion against the current Merkle root
+            # Mathematically verify inclusion against the current Merkle root AND signed checkpoint
             proof_valid = MerkleTree.verify_proof(actual_leaf_hash, proof, current_root)
-            is_tampered = (actual_leaf_hash != stored_leaf_hash) or not proof_valid or not signature_valid
+            checkpoint_valid = self._verify_checkpoint_file(self._counter, current_root)
+            is_tampered = (
+                (actual_leaf_hash != stored_leaf_hash)
+                or not proof_valid
+                or not signature_valid
+                or not checkpoint_valid
+                or self._tamper_detected
+                or self._truncation_detected
+                or (log_id in self._tampered_entries)
+            )
 
             if not is_tampered:
-                msg = "Cryptographic Merkle proof & signature match server state. Record is authentic and untampered."
+                msg = "Cryptographic Merkle proof, HMAC signature, and signed checkpoint match server state. Record is authentic and untampered."
+            elif not signature_valid:
+                msg = "TAMPER DETECTED: Record HMAC-SHA256 signature is missing or invalid!"
+            elif not checkpoint_valid or self._truncation_detected:
+                msg = "TAMPER DETECTED: Ledger checkpoint state HMAC mismatch or truncation detected!"
             else:
-                msg = "TAMPER DETECTED: Payload hash or cryptographic signature does not match ledger!"
+                msg = "TAMPER DETECTED: Payload hash or Merkle root does not match ledger!"
 
             return {
                 "log_id": log_id,
@@ -463,15 +539,18 @@ class MerkleVault:
         Returns the current cryptographic state of the Merkle ledger.
 
         Returns:
-            Dictionary with database name, transaction counter, and root hash.
+            Dictionary with database name, transaction counter, root hash, and verified status.
         """
         with self._lock:
             self._sync_ledger()
+            root = self._tree.get_root()
+            checkpoint_ok = self._verify_checkpoint_file(self._counter, root)
+            is_verified = (not self._tamper_detected) and (not self._truncation_detected) and checkpoint_ok
             return {
                 "database": "native_merkle_ledger",
                 "tx_id": self._counter,
-                "root_hash": self._tree.get_root(),
-                "verified": True,
+                "root_hash": root,
+                "verified": is_verified,
             }
 
     def close(self) -> None:

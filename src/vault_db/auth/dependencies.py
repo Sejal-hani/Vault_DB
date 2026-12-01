@@ -3,12 +3,15 @@ VaultDB Authentication Dependencies for FastAPI
 Extracts and validates identity from Bearer JWT tokens, API keys, or session cookies.
 """
 
+import logging
 from dataclasses import dataclass
 from typing import Optional, List
 from fastapi import Request, Header, Cookie, HTTPException, status, Depends
 
 from src.vault_db.auth.jwt_handler import decode_access_token
 from src.vault_db.storage.postgres import PostgresStorage
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -69,8 +72,8 @@ async def get_current_user(
                 elevated = get_engine().approvals.check_active_elevation(user_record["email"])
                 if elevated:
                     effective_role = elevated.lower()
-            except Exception:
-                pass
+            except Exception as elev_err:
+                logger.warning(f"Elevation lookup failed for API key user {user_record['email']}: {elev_err}")
             return AuthenticatedUser(
                 email=user_record["email"],
                 role=effective_role,
@@ -111,8 +114,8 @@ async def get_current_user(
                 elevated = get_engine().approvals.check_active_elevation(user_record["email"])
                 if elevated:
                     effective_role = elevated.lower()
-            except Exception:
-                pass
+            except Exception as elev_err:
+                logger.warning(f"Elevation lookup failed for API key user {user_record['email']}: {elev_err}")
 
             return AuthenticatedUser(
                 email=user_record["email"],

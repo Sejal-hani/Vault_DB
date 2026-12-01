@@ -4,7 +4,7 @@ Provides high-performance, concurrent access to relational business tables.
 """
 
 import logging
-from typing import Any, List, Optional, Tuple, Set
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from psycopg_pool import ConnectionPool
 from config.settings import settings
 
@@ -135,6 +135,29 @@ class PostgresStorage:
         except Exception as e:
             logger.error(f"Error updating user credentials for {email}: {e}")
 
+    def get_role_permissions(self) -> Optional[Dict[str, Dict[str, Set[str]]]]:
+        """
+        Loads RBAC role-to-table permissions from app_data.role_permissions if present.
+        Returns None if the table is unavailable or empty so callers can fall back safely.
+        """
+        if not self._pool:
+            return None
+        sql = "SELECT lower(role), lower(table_name), allowed_actions FROM app_data.role_permissions;"
+        try:
+            with self._pool.connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(sql)
+                    rows = cur.fetchall()
+            if not rows:
+                return None
+            perms: Dict[str, Dict[str, Set[str]]] = {}
+            for role, table_name, actions in rows:
+                perms.setdefault(role, {})[table_name] = {a.upper() for a in (actions or [])}
+            return perms
+        except Exception as e:
+            logger.debug(f"Could not load role_permissions from PostgreSQL (using defaults): {e}")
+            return None
+
     def execute_query(
         self, query: str, params: Optional[Tuple[Any, ...]] = None, read_only: bool = False
     ) -> Tuple[List[Any], List[str], int]:
@@ -142,6 +165,22 @@ class PostgresStorage:
         Executes business query on PostgreSQL.
         If read_only is True, sets transaction to read-only at the engine level to prevent any mutations.
         Returns: (results_list, column_names_list, rows_affected)
+        """
+        return self.execute_query_transactional(query, params=params, read_only=read_only)
+
+    def execute_query_transactional(
+        self,
+        query: str,
+        params: Optional[Tuple[Any, ...]] = None,
+        read_only: bool = False,
+        user_email: Optional[str] = None,
+        user_role: Optional[str] = None,
+        on_before_commit: Optional[Callable[[List[Any], List[str], int], None]] = None,
+    ) -> Tuple[List[Any], List[str], int]:
+        """
+        Executes business query inside a PostgreSQL transaction with engine-level RLS context
+        (app.current_user_email / app.current_user_role) and an optional pre-commit callback.
+        If on_before_commit (e.g. immutable audit ledger commit) raises, PostgreSQL rolls back cleanly.
         """
         if not self._pool:
             raise RuntimeError("PostgreSQL ConnectionPool is not available.")
@@ -153,6 +192,12 @@ class PostgresStorage:
                     conn.read_only = True
                 with conn.transaction():
                     with conn.cursor() as cur:
+                        if user_email or user_role:
+                            cur.execute(
+                                "SELECT set_config('app.current_user_email', %s, true), "
+                                "set_config('app.current_user_role', %s, true);",
+                                ((user_email or "").strip().lower(), (user_role or "").strip().lower()),
+                            )
                         cur.execute(query, params)
                         columns: List[str] = []
                         results: List[Any] = []
@@ -162,6 +207,8 @@ class PostgresStorage:
                             rows_affected = len(results)
                         else:
                             rows_affected = cur.rowcount if cur.rowcount != -1 else 0
+                        if on_before_commit is not None:
+                            on_before_commit(results, columns, rows_affected)
                         return results, columns, rows_affected
             finally:
                 if read_only:

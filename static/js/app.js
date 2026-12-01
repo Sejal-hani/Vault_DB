@@ -1355,6 +1355,7 @@
         const timeRange = document.getElementById('report-filter-timerange') ? document.getElementById('report-filter-timerange').value : 'all';
         const user = document.getElementById('report-filter-user') ? document.getElementById('report-filter-user').value : '';
         const role = document.getElementById('report-filter-role') ? document.getElementById('report-filter-role').value : '';
+        const table = document.getElementById('report-filter-table') ? document.getElementById('report-filter-table').value : '';
         const status = document.getElementById('report-filter-status') ? document.getElementById('report-filter-status').value : '';
 
         if (timeRange && timeRange !== 'all') {
@@ -1365,6 +1366,9 @@
         }
         if (role) {
           url += `&role=${encodeURIComponent(role)}`;
+        }
+        if (table) {
+          url += `&table=${encodeURIComponent(table)}`;
         }
         if (status) {
           url += `&status=${encodeURIComponent(status)}`;
@@ -1492,7 +1496,13 @@
     async function loadApprovals() {
       const tbody = document.getElementById('approvals-tbody');
       try {
-        const resp = await fetch(API + '/api/approvals');
+        const resp = await fetch(API + '/api/approvals', {
+          headers: getAuthHeaders()
+        });
+        if (!resp.ok) {
+          renderSidebarNotifications([]);
+          return;
+        }
         const data = await resp.json();
         renderSidebarNotifications(data);
         if (!tbody) return;
@@ -1594,7 +1604,7 @@
       try {
         const resp = await fetch(API + '/api/approvals/request', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ user_email: email, requested_role: role, duration_hours: duration, reason })
         });
         if (!resp.ok) {

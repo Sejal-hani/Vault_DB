@@ -9,7 +9,7 @@
 [![immudb](https://img.shields.io/badge/immudb-Pluggable%20Enterprise%20Adapter-green?logo=database)](https://immudb.io/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Test%20Suite-179%20Passed-success)](tests/)
+[![Tests](https://img.shields.io/badge/Test%20Suite-184%20Passed-success)](tests/)
 [![Compliance](https://img.shields.io/badge/Compliance-GDPR%20|%20HIPAA%20|%20PCI--DSS-orange)](#11-regulatory-compliance-mapping)
 [![Release](https://img.shields.io/badge/Release-vaultdb--new-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
 
@@ -214,11 +214,12 @@ We evaluated VaultDB under sustained transactional load (1,000 queries) to compa
 
 | Metric | Native RFC 6962 Merkle Ledger | immudb Enterprise Daemon | Performance Delta |
 | :--- | :---: | :---: | :---: |
-| **Throughput** | **190.2 queries/sec** | 8.5 queries/sec | **22.4x Higher Throughput** |
-| **P50 Latency** | **4.66 ms** | 105.65 ms | **95.6% Latency Reduction** |
-| **Total Test Time (1,000 queries)** | **5.26 seconds** | 117.65 seconds | **22.3x Faster Execution** |
+| **Throughput** | **48.8 queries/sec** | 7.1 queries/sec | **6.9x Higher Throughput** |
+| **P50 Latency** | **10.87 ms** (`+10.04 ms` vs raw PG) | 120.35 ms | **91.0% Latency Reduction** |
+| **P95 Latency** | **48.71 ms** | 234.13 ms | **79.2% Tail Reduction** |
+| **Total Test Time (1,000 queries)** | **20.50 seconds** | 141.78 seconds | **6.9x Faster Execution** |
 | **Cryptographic Inclusion Proof** | **< 0.1 ms** ($O(\log N)$ in-memory) | 4.2 ms (gRPC roundtrip) | **42x Faster Proofs** |
-| **External Dependencies** | **0 (Zero)** | 1 (`immudb.exe` / Go daemon) | **100% Universal Portability** |
+| **External Dependencies** | **0 (Zero)** | 1 (`immudb` Go daemon) | **100% Universal Portability** |
 | **Tamper Detection Accuracy** | **100.0%** | 100.0% | Identical Cryptographic Security |
 | **Cross-Platform Compatibility** | **macOS, Linux, Windows** | OS-specific binaries / Docker | Frictionless 1-Command Setup |
 
@@ -486,7 +487,7 @@ VaultDB includes 4 pre-seeded enterprise banking personas available for instant 
 
 ## 11. Automated Verification & Test Suite
 
-VaultDB features an automated test suite containing **166 tests** in [`tests/`](tests/) covering adversarial vectors, cryptographic validation, and role enforcement:
+VaultDB features an automated test suite containing **184 tests** in [`tests/`](tests/) covering adversarial vectors, cryptographic validation, database-level PostgreSQL RLS, and role enforcement:
 
 ```bash
 pytest tests/ -v

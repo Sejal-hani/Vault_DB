@@ -213,7 +213,72 @@ def test_cryptographic_signature_and_canonical_fields():
         assert check_tampered_sig["verified"] is False
         assert check_tampered_sig["signature_valid"] is False
 
+        # Test signature stripping attack: deleting 'signature' field must NOT bypass check
+        stripped = json.loads(lines[0])
+        stripped.pop("signature", None)
+        lines[0] = json.dumps(stripped) + "\n"
+        with open(ledger_path, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+
+        check_stripped_sig = vault.verify_audit_log(rec["id"])
+        assert check_stripped_sig["tamper_detected"] is True
+        assert check_stripped_sig["verified"] is False
+        assert check_stripped_sig["signature_valid"] is False
+
         vault.close()
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def test_rfc6962_no_odd_leaf_duplication_and_checkpoint_hmac():
+    """
+    Validates true RFC 6962 splitting:
+    1. [A, B, C] root != [A, B, C, C] root (eliminates odd-leaf duplication collision).
+    2. Inclusion proofs verify for odd and even tree sizes (1..9).
+    3. Forging ledger_state.json without SECRET_KEY fails checkpoint verification.
+    """
+    la = MerkleTree.hash_leaf(b"log_A")
+    lb = MerkleTree.hash_leaf(b"log_B")
+    lc = MerkleTree.hash_leaf(b"log_C")
+
+    tree_3 = MerkleTree([la, lb, lc])
+    tree_4_dup = MerkleTree([la, lb, lc, lc])
+    assert tree_3.get_root() != tree_4_dup.get_root()
+
+    for n in range(1, 10):
+        leaves = [MerkleTree.hash_leaf(f"entry_{i}".encode("utf-8")) for i in range(n)]
+        t = MerkleTree(leaves)
+        r = t.get_root()
+        for idx, lh in enumerate(leaves):
+            proof = t.get_audit_path(idx)
+            assert MerkleTree.verify_proof(lh, proof, r) is True
+
+    temp_dir = tempfile.mkdtemp()
+    try:
+        vault = MerkleVault(data_dir=temp_dir)
+        rec = vault.append_audit_log(
+            app_user="admin@bank.com",
+            user_role="admin",
+            action="SELECT",
+            target_table="accounts",
+            query_text="SELECT 1;",
+            execution_status="SUCCESS",
+            rows_affected=1,
+        )
+        assert vault.get_ledger_state()["verified"] is True
+
+        # Tamper checkpoint file directly with a forged state_hmac
+        state_path = Path(temp_dir) / "ledger_state.json"
+        state_obj = json.loads(state_path.read_text(encoding="utf-8"))
+        state_obj["state_hmac"] = "deadbeef" * 8
+        state_path.write_text(json.dumps(state_obj), encoding="utf-8")
+
+        assert vault.get_ledger_state()["verified"] is False
+        ver = vault.verify_audit_log(rec["id"])
+        assert ver["verified"] is False
+        assert ver["tamper_detected"] is True
+        vault.close()
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
 

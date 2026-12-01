@@ -113,20 +113,21 @@ def generate_audit_pdf_report(
 
     story = []
 
-    # 1. Header
-    story.append(Paragraph("VaultDB Cryptographic Compliance & Audit Report", title_style))
-    story.append(
-        Paragraph(
-            "Regulatory Compliance Export &bull; Standards: GDPR Art. 30, HIPAA §164.312, SOC 2 CC6.1 &bull; Immutable Ledger: immudb",
-            subtitle_style,
-        )
-    )
-
-    # 2. Metadata / Cryptographic State Box
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     root_hash = ledger_state.get("root_hash", "N/A") if ledger_state else "N/A"
     tx_height = str(ledger_state.get("tx_id", "N/A")) if ledger_state else "N/A"
     db_name = ledger_state.get("database", "defaultdb") if ledger_state else "defaultdb"
+    is_merkle_native = (db_name == "native_merkle_ledger")
+    ledger_label = "Native Merkle Ledger (RFC 6962)" if is_merkle_native else "immudb"
+
+    # 1. Header
+    story.append(Paragraph("VaultDB Cryptographic Compliance & Audit Report", title_style))
+    story.append(
+        Paragraph(
+            f"Regulatory Compliance Export &bull; Standards: GDPR Art. 30, HIPAA §164.312, SOC 2 CC6.1 &bull; Ledger: {ledger_label}",
+            subtitle_style,
+        )
+    )
 
     # Filter summary
     active_filters = []
@@ -160,7 +161,7 @@ def generate_audit_pdf_report(
             Paragraph("Total Logs Included:", meta_label), Paragraph(str(total_records), meta_val),
         ],
         [
-            Paragraph("immudb Database:", meta_label), Paragraph(db_name, meta_val),
+            Paragraph("Ledger Engine:", meta_label), Paragraph(f"{ledger_label} ({db_name})", meta_val),
             Paragraph("Successful Queries:", meta_label), Paragraph(f'<font color="#059669">{success_count}</font>', meta_val),
         ],
         [
@@ -200,7 +201,7 @@ def generate_audit_pdf_report(
         Paragraph("Action", meta_label),
         Paragraph("Target Table", meta_label),
         Paragraph("Status / Flags", meta_label),
-        Paragraph("immudb Tx", meta_label),
+        Paragraph("Ledger Tx", meta_label),
         Paragraph("SQL Query Statement (PII Masked)", meta_label),
     ]
 
@@ -219,7 +220,7 @@ def generate_audit_pdf_report(
         status_color = "#059669" if status == "SUCCESS" else ("#dc2626" if status == "DENIED" else "#d97706")
         status_html = f'<font color="{status_color}"><b>{status}</b></font>'
         if is_sensitive:
-            status_html += '<br/><font color="#d97706"><b>[SENSITIVE]</b></font>'
+            status_html += '<br/><font color="#dc2626"><b>[SENSITIVE]</b></font>'
         if is_anomaly:
             status_html += '<br/><font color="#ea580c"><b>ANOMALY</b></font>'
 
@@ -229,6 +230,7 @@ def generate_audit_pdf_report(
         if len(query_text) > 85:
             query_text = query_text[:82] + "..."
 
+        tx_ref = l.get("ledger_tx_id") or l.get("tx_id") or l.get("immudb_tx_id") or "-"
         rows.append([
             Paragraph(f"#{l.get('id')}", cell_mono),
             Paragraph(time_str, cell_style),
@@ -237,15 +239,15 @@ def generate_audit_pdf_report(
             Paragraph(str(l.get("action") or "-"), cell_style),
             Paragraph(str(l.get("table") or "-"), cell_style),
             status_para,
-            Paragraph(f"#{l.get('immudb_tx_id') or '-'}", cell_mono),
+            Paragraph(f"#{tx_ref}", cell_mono),
             Paragraph(query_text, cell_mono),
         ])
 
         table_row_idx = idx + 1
         if is_sensitive:
-            row_highlights.append(('BACKGROUND', (0, table_row_idx), (-1, table_row_idx), colors.HexColor('#fffbeb')))
-        elif status == 'DENIED':
             row_highlights.append(('BACKGROUND', (0, table_row_idx), (-1, table_row_idx), colors.HexColor('#fef2f2')))
+        elif status == 'DENIED':
+            row_highlights.append(('BACKGROUND', (0, table_row_idx), (-1, table_row_idx), colors.HexColor('#fff1f2')))
 
     base_styles = [
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0f172a')),
@@ -268,8 +270,8 @@ def generate_audit_pdf_report(
 
     # 7. Cryptographic Certification Notice
     cert_text = (
-        "<b>Certification of Immutability:</b> This audit report has been extracted directly from the VaultDB "
-        "cryptographic ledger engine. Each listed record is committed within an append-only Merkle tree in immudb. "
+        f"<b>Certification of Immutability:</b> This audit report has been extracted directly from the VaultDB "
+        f"{ledger_label} engine. Each listed record is committed within an append-only Merkle tree. "
         "Sensitive customer identifiers (SSNs, PANs, passwords) are cryptographically encrypted at rest (AES-256-GCM) "
         "and dynamically masked across all exported query texts. The cryptographic integrity of these records can be "
         "verified against the state root hash above using cryptographic Merkle inclusion proofs."

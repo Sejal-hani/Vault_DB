@@ -1,25 +1,63 @@
+import logging
 import os
+import secrets
 from pathlib import Path
+from typing import List
 from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
 
 # Load .env from project root
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
+
+def _resolve_secret_key() -> str:
+    """Loads SECRET_KEY from environment or persists a local CSPRNG key in .vault_secret.key."""
+    env_key = os.getenv("SECRET_KEY", "").strip()
+    if env_key and "replace_with" not in env_key:
+        return env_key
+
+    key_file = BASE_DIR / ".vault_secret.key"
+    try:
+        if key_file.exists():
+            stored = key_file.read_text(encoding="utf-8").strip()
+            if stored:
+                return stored
+        generated = secrets.token_hex(32)
+        key_file.write_text(generated, encoding="utf-8")
+        logger.warning("SECRET_KEY not set in environment; generated local key in .vault_secret.key.")
+        return generated
+    except OSError as exc:
+        logger.warning(f"Could not persist .vault_secret.key ({exc}); using ephemeral runtime key.")
+        return secrets.token_hex(32)
+
+
+def _parse_cors_origins() -> List[str]:
+    raw = os.getenv("CORS_ORIGINS", "").strip()
+    if raw:
+        return [origin.strip() for origin in raw.split(",") if origin.strip()]
+    port = os.getenv("APP_PORT", "8000").strip() or "8000"
+    return [
+        f"http://localhost:{port}",
+        f"http://127.0.0.1:{port}",
+    ]
+
+
 class Settings:
     # Project metadata
     PROJECT_NAME: str = "VaultDB"
     VERSION: str = "2.0.0"
-    DESCRIPTION: str = "Cryptographically Immutable Database Middleware with PostgreSQL & immudb"
+    DESCRIPTION: str = "Cryptographically Immutable Database Middleware with PostgreSQL & Cryptographic Merkle Ledger"
 
-    # PostgreSQL Configuration
+    # PostgreSQL Configuration (credentials must be supplied via .env / environment)
     POSTGRES_HOST: str = os.getenv("POSTGRES_HOST", "127.0.0.1")
     POSTGRES_PORT: int = int(os.getenv("POSTGRES_PORT", "5432"))
     POSTGRES_DB: str = os.getenv("POSTGRES_DB", "postgres")
     POSTGRES_USER: str = os.getenv("POSTGRES_USER", "vault_user")
-    POSTGRES_PASSWORD: str = os.getenv("POSTGRES_PASSWORD", "vault123")
+    POSTGRES_PASSWORD: str = os.getenv("POSTGRES_PASSWORD", "")
     POSTGRES_ADMIN_USER: str = os.getenv("POSTGRES_ADMIN_USER", "postgres")
-    POSTGRES_ADMIN_PASSWORD: str = os.getenv("POSTGRES_ADMIN_PASSWORD", "nimit8222")
+    POSTGRES_ADMIN_PASSWORD: str = os.getenv("POSTGRES_ADMIN_PASSWORD", "")
     POSTGRES_POOL_MIN: int = int(os.getenv("POSTGRES_POOL_MIN", "2"))
     POSTGRES_POOL_MAX: int = int(os.getenv("POSTGRES_POOL_MAX", "10"))
 
@@ -34,7 +72,8 @@ class Settings:
     STORAGE_BACKEND: str = os.getenv("STORAGE_BACKEND", "merkle").lower()
 
     # Cryptographic & Security Settings
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "vaultdb-enterprise-merkle-secret-key-2026")
+    SECRET_KEY: str = _resolve_secret_key()
+    CORS_ORIGINS: List[str] = _parse_cors_origins()
 
     # API / Server Configuration
     APP_HOST: str = os.getenv("APP_HOST", "0.0.0.0")

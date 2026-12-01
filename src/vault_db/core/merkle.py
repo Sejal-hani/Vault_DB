@@ -8,16 +8,30 @@ Runs natively across all operating systems without external native binaries.
 """
 
 import hashlib
+from dataclasses import dataclass
 from typing import Dict, List, Optional
+
+
+@dataclass
+class _MerkleNode:
+    """Internal node in an RFC 6962 binary Merkle hash tree."""
+    hash: str
+    size: int
+    left: Optional["_MerkleNode"] = None
+    right: Optional["_MerkleNode"] = None
 
 
 class MerkleTree:
     """
-    Binary Merkle Tree implementation adhering to the RFC 6962 standard.
+    Binary Merkle Tree implementation adhering strictly to RFC 6962 Section 2.1.1.
+
+    Unlike naive odd-node duplication (which allows [A, B, C] and [A, B, C, C]
+    to collide on identical roots), RFC 6962 splits each range [0:n] at the
+    largest power of two k < n:
+        MTH(D[0:n]) = SHA256(0x01 || MTH(D[0:k]) || MTH(D[k:n]))
 
     Attributes:
         leaves: List of SHA-256 hex digests representing the base leaf nodes.
-        levels: 2D list of hex digests storing each level from leaves up to the root.
     """
 
     # Domain separation prefixes (RFC 6962 standard) to prevent second-preimage attacks:
@@ -34,9 +48,14 @@ class MerkleTree:
             leaf_hashes: Optional initial list of 64-character hex leaf hashes.
         """
         self.leaves: List[str] = list(leaf_hashes) if leaf_hashes else []
-        self.levels: List[List[str]] = []
+        self._root_node: Optional[_MerkleNode] = None
         if self.leaves:
             self._rebuild()
+
+    @staticmethod
+    def _largest_power_of_two_less_than(n: int) -> int:
+        """Returns k = 2^p such that k < n <= 2*k for n > 1 (RFC 6962 Section 2.1.1)."""
+        return 1 << ((n - 1).bit_length() - 1)
 
     @classmethod
     def hash_leaf(cls, data_bytes: bytes) -> str:
@@ -68,7 +87,7 @@ class MerkleTree:
 
     def append_leaf(self, leaf_hash: str) -> str:
         """
-        Appends a new leaf hash to the tree and dynamically recomputes the state root.
+        Appends a new leaf hash to the tree and recomputes the state root.
 
         Args:
             leaf_hash: 64-character hex digest of the new leaf.
@@ -80,31 +99,27 @@ class MerkleTree:
         self._rebuild()
         return self.get_root()
 
+    def _build_subtree(self, start: int, end: int) -> _MerkleNode:
+        """Recursively constructs an RFC 6962 Merkle subtree for leaves[start:end]."""
+        count = end - start
+        if count == 1:
+            return _MerkleNode(hash=self.leaves[start], size=1)
+
+        split = self._largest_power_of_two_less_than(count)
+        left_node = self._build_subtree(start, start + split)
+        right_node = self._build_subtree(start + split, end)
+        parent_hash = self.hash_internal(left_node.hash, right_node.hash)
+        return _MerkleNode(hash=parent_hash, size=count, left=left_node, right=right_node)
+
     def _rebuild(self) -> None:
         """
-        Recomputes all intermediate levels of the binary tree up to the master root.
-        Balances odd leaf counts by duplicating the terminal node at that level.
+        Recomputes the RFC 6962 Merkle tree from the current leaf list without
+        duplicating odd terminal leaves.
         """
         if not self.leaves:
-            self.levels = []
+            self._root_node = None
             return
-
-        current_level: List[str] = list(self.leaves)
-        self.levels = [current_level]
-
-        while len(current_level) > 1:
-            next_level: List[str] = []
-            for i in range(0, len(current_level), 2):
-                left = current_level[i]
-                if i + 1 < len(current_level):
-                    right = current_level[i + 1]
-                else:
-                    # Duplicate the odd terminal node to balance the binary tree level
-                    right = left
-                parent = self.hash_internal(left, right)
-                next_level.append(parent)
-            current_level = next_level
-            self.levels.append(current_level)
+        self._root_node = self._build_subtree(0, len(self.leaves))
 
     def get_root(self) -> str:
         """
@@ -114,15 +129,26 @@ class MerkleTree:
             64-character hexadecimal string. Returns a deterministic genesis hash
             if the tree contains zero leaves.
         """
-        if not self.levels or not self.levels[-1]:
+        if self._root_node is None:
             return hashlib.sha256(b"vaultdb:genesis:empty:merkle:tree").hexdigest()
-        return self.levels[-1][0]
+        return self._root_node.hash
+
+    def _collect_audit_path(self, node: _MerkleNode, index: int, proof: List[Dict[str, str]]) -> None:
+        """Collects bottom-up RFC 6962 inclusion proof sibling hashes for index within node."""
+        if node.size <= 1 or node.left is None or node.right is None:
+            return
+
+        left_size = node.left.size
+        if index < left_size:
+            self._collect_audit_path(node.left, index, proof)
+            proof.append({"hash": node.right.hash, "direction": "right"})
+        else:
+            self._collect_audit_path(node.right, index - left_size, proof)
+            proof.append({"hash": node.left.hash, "direction": "left"})
 
     def get_audit_path(self, index: int) -> List[Dict[str, str]]:
         """
-        Generates an O(log N) cryptographic inclusion proof (Merkle Audit Path).
-        The proof contains the sequence of sibling hashes needed to recompute
-        the root hash from the leaf at the given index.
+        Generates an O(log N) RFC 6962 cryptographic inclusion proof (Merkle Audit Path).
 
         Args:
             index: Zero-based index of the target leaf.
@@ -130,27 +156,11 @@ class MerkleTree:
         Returns:
             List of dictionaries specifying sibling 'hash' and 'direction' ('left' or 'right').
         """
-        if index < 0 or index >= len(self.leaves):
+        if self._root_node is None or index < 0 or index >= len(self.leaves):
             return []
 
         proof: List[Dict[str, str]] = []
-        idx = index
-
-        for level in self.levels[:-1]:
-            is_odd = (idx % 2 == 1)
-            sibling_idx = idx - 1 if is_odd else idx + 1
-            if sibling_idx < len(level):
-                sibling_hash = level[sibling_idx]
-            else:
-                # Balanced duplicate
-                sibling_hash = level[idx]
-
-            proof.append({
-                "hash": sibling_hash,
-                "direction": "left" if is_odd else "right"
-            })
-            idx = idx // 2
-
+        self._collect_audit_path(self._root_node, index, proof)
         return proof
 
     @classmethod

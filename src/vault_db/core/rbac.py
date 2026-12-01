@@ -45,7 +45,6 @@ DEFAULT_ROLE_PERMISSIONS: Dict[str, Dict[str, Set[str]]] = {
         "audit_logs": {"SELECT"}
     },
     "writer": {
-        "*": {"SELECT", "INSERT", "UPDATE"},
         "accounts": {"SELECT", "INSERT", "UPDATE"},
         "transactions": {"SELECT", "INSERT", "UPDATE"},
         "customers": {"SELECT", "INSERT", "UPDATE"},
@@ -54,7 +53,6 @@ DEFAULT_ROLE_PERMISSIONS: Dict[str, Dict[str, Set[str]]] = {
         "reports": {"SELECT", "INSERT", "UPDATE"}
     },
     "reader": {
-        "*": {"SELECT"},
         "users": {"SELECT"},
         "accounts": {"SELECT"},
         "transactions": {"SELECT"},
@@ -68,10 +66,29 @@ DEFAULT_ROLE_PERMISSIONS: Dict[str, Dict[str, Set[str]]] = {
 
 
 class RBACManager:
-    """Manages role-based authorization for database operations."""
+    """Manages role-based authorization backed by PostgreSQL permissions or defaults."""
 
-    def __init__(self, permissions: Optional[Dict[str, Dict[str, Set[str]]]] = None):
-        self.permissions = permissions or DEFAULT_ROLE_PERMISSIONS
+    def __init__(
+        self,
+        permissions: Optional[Dict[str, Dict[str, Set[str]]]] = None,
+        storage: Optional[Any] = None,
+    ):
+        self._explicit_permissions = permissions
+        self._storage = storage
+        self.permissions = permissions or self._load_permissions()
+
+    def _load_permissions(self) -> Dict[str, Dict[str, Set[str]]]:
+        """Loads permissions from PostgreSQL app_data.role_permissions when available."""
+        if self._storage is not None and hasattr(self._storage, "get_role_permissions"):
+            db_perms = self._storage.get_role_permissions()
+            if db_perms:
+                return db_perms
+        return DEFAULT_ROLE_PERMISSIONS
+
+    def refresh_permissions(self) -> None:
+        """Reloads role permissions from database storage if configured."""
+        if self._explicit_permissions is None:
+            self.permissions = self._load_permissions()
 
     def check_authorization(self, role: str, action: str, tables: List[str]) -> Tuple[bool, Optional[str]]:
         """

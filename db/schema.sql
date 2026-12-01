@@ -75,6 +75,16 @@ CREATE INDEX IF NOT EXISTS idx_access_requests_user ON app_data.access_requests(
 CREATE INDEX IF NOT EXISTS idx_access_requests_status ON app_data.access_requests(status);
 
 -- ------------------------------------------------------------------------------
+-- 4b. Database-Backed Role Permissions Registry (RBAC Policy Store)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS app_data.role_permissions (
+    role VARCHAR(20) NOT NULL,
+    table_name VARCHAR(64) NOT NULL,
+    allowed_actions TEXT[] NOT NULL,
+    PRIMARY KEY (role, table_name)
+);
+
+-- ------------------------------------------------------------------------------
 -- 5. Relational Audit Trail Mirror (Synchronized with immudb)
 -- ------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS vault_audit.audit_logs (
@@ -103,7 +113,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_immudb_tx ON vault_audit.audit_logs(immudb_
 DO $role$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'vault_user') THEN
-        CREATE ROLE vault_user WITH LOGIN PASSWORD 'vault123';
+        CREATE ROLE vault_user WITH LOGIN PASSWORD 'vault123' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    ELSE
+        ALTER ROLE vault_user WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
     END IF;
 END
 $role$;
@@ -136,3 +148,37 @@ DROP TRIGGER IF EXISTS trg_no_truncate_audit ON vault_audit.audit_logs;
 CREATE TRIGGER trg_no_truncate_audit
 BEFORE TRUNCATE ON vault_audit.audit_logs
 FOR EACH STATEMENT EXECUTE FUNCTION vault_audit.prevent_audit_log_tampering();
+
+-- ------------------------------------------------------------------------------
+-- 8. Database-Level Row-Level Security (PostgreSQL RLS Policies - V2 Scope)
+-- ------------------------------------------------------------------------------
+ALTER TABLE app_data.accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_data.accounts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS accounts_customer_isolation ON app_data.accounts;
+CREATE POLICY accounts_customer_isolation ON app_data.accounts
+    FOR ALL
+    USING (
+        coalesce(current_setting('app.current_user_role', true), '') <> 'customer'
+        OR user_id = (
+            SELECT id FROM app_data.users
+            WHERE lower(email) = lower(current_setting('app.current_user_email', true))
+            LIMIT 1
+        )
+    );
+
+ALTER TABLE app_data.transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_data.transactions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS transactions_customer_isolation ON app_data.transactions;
+CREATE POLICY transactions_customer_isolation ON app_data.transactions
+    FOR ALL
+    USING (
+        coalesce(current_setting('app.current_user_role', true), '') <> 'customer'
+        OR account_id IN (
+            SELECT id FROM app_data.accounts
+            WHERE user_id = (
+                SELECT id FROM app_data.users
+                WHERE lower(email) = lower(current_setting('app.current_user_email', true))
+                LIMIT 1
+            )
+        )
+    );

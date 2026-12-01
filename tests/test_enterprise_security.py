@@ -201,9 +201,18 @@ def test_slack_webhook_alert_dispatch():
 
 
 def test_api_approvals_flow():
-    """Validates FastAPI approval endpoints /api/approvals."""
-    # 1. Submit request via API
-    resp = client.post("/api/approvals/request", json={
+    """Validates FastAPI approval endpoints /api/approvals with strict server-side auth."""
+    from src.vault_db.auth.jwt_handler import create_access_token
+    emp_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'john@bank.com', 'role': 'employee'})}"}
+    admin_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'admin@bank.com', 'role': 'admin'})}"}
+
+    # Unauthenticated approval attempt must be rejected with 401
+    client.cookies.clear()
+    unauth_appr = client.post("/api/approvals/1/approve")
+    assert unauth_appr.status_code == 401
+
+    # 1. Submit request via API as authenticated employee
+    resp = client.post("/api/approvals/request", headers=emp_headers, json={
         "user_email": "john@bank.com",
         "requested_role": "auditor",
         "duration_hours": 24,
@@ -213,18 +222,18 @@ def test_api_approvals_flow():
     req_id = resp.json()["id"]
 
     try:
-        # 2. List requests
-        list_resp = client.get("/api/approvals?status=PENDING")
+        # 2. List requests as admin
+        list_resp = client.get("/api/approvals?status=PENDING", headers=admin_headers)
         assert list_resp.status_code == 200
         assert any(r["id"] == req_id for r in list_resp.json())
 
-        # 3. Approve via API
-        appr_resp = client.post(f"/api/approvals/{req_id}/approve?reviewer_email=admin@bank.com")
+        # 3. Approve via API as admin
+        appr_resp = client.post(f"/api/approvals/{req_id}/approve", headers=admin_headers)
         assert appr_resp.status_code == 200
         assert appr_resp.json()["status"] == "APPROVED"
 
-        # 4. Clean up / Revoke via API
-        rev_resp = client.post(f"/api/approvals/{req_id}/revoke?reviewer_email=admin@bank.com")
+        # 4. Clean up / Revoke via API as admin
+        rev_resp = client.post(f"/api/approvals/{req_id}/revoke", headers=admin_headers)
         assert rev_resp.status_code == 200
         assert rev_resp.json()["status"] == "REVOKED"
     finally:
@@ -559,6 +568,60 @@ def test_gdpr_customer_data_access_audit_filtering():
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "application/pdf"
     assert len(resp.content) > 1000
+
+
+def test_postgresql_database_level_rls_without_python_rewriting():
+    """
+    Validates true PostgreSQL engine-level Row-Level Security (CREATE POLICY):
+    Executing raw SQL without Python query rewriting still restricts customer
+    sessions strictly to their own accounts and transactions inside PostgreSQL.
+    """
+    rows, _, _ = engine.postgres.execute_query_transactional(
+        "SELECT account_number FROM app_data.accounts ORDER BY id;",
+        read_only=True,
+        user_email="alice@bank.com",
+        user_role="customer",
+    )
+    account_nums = [r[0] for r in rows]
+    assert account_nums == ["ACC-1001"]
+
+    tx_rows, _, _ = engine.postgres.execute_query_transactional(
+        "SELECT DISTINCT account_id FROM app_data.transactions;",
+        read_only=True,
+        user_email="alice@bank.com",
+        user_role="customer",
+    )
+    assert all(r[0] == 1 for r in tx_rows)
+
+
+def test_postgresql_rolls_back_if_audit_ledger_commit_fails():
+    """
+    Validates fail-closed atomic logging: if the immutable ledger fails to seal
+    an entry, PostgreSQL rolls back the business mutation so no query commits unlogged.
+    """
+    orig_row, _, _ = engine.postgres.execute_query("SELECT status FROM app_data.transactions WHERE id = 1;")
+    orig_status = orig_row[0][0]
+
+    class FailingLedger:
+        def append_audit_log(self, **kwargs):
+            raise RuntimeError("Simulated immutable ledger outage")
+
+    failing_engine = VaultEngine(
+        postgres_storage=engine.postgres,
+        immudb_vault=FailingLedger(),
+        rbac_manager=engine.rbac,
+        approval_manager=engine.approvals,
+    )
+
+    with pytest.raises(QueryExecutionError, match="rolled back"):
+        failing_engine.execute(
+            "UPDATE app_data.transactions SET status = 'tampered_unlogged' WHERE id = 1;",
+            app_user="admin@bank.com",
+        )
+
+    after_row, _, _ = engine.postgres.execute_query("SELECT status FROM app_data.transactions WHERE id = 1;")
+    assert after_row[0][0] == orig_status
+
 
 
 

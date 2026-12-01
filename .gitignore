@@ -15,6 +15,7 @@ env/
 .env
 .env.local
 .env.*.local
+.vault_secret.key
 
 # Database Data & Logs
 data/

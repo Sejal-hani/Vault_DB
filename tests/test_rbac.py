@@ -114,3 +114,24 @@ def test_sensitive_query_detection_fields():
     assert "4111-2222-3333-4444" not in masked_q
 
 
+def test_no_wildcard_for_writer_and_reader():
+    """Writer and reader must be denied access to unassigned arbitrary tables (no '*' wildcard)."""
+    rbac = RBACManager()
+    allowed, _ = rbac.check_authorization("writer", "SELECT", ["payroll_secrets"])
+    assert allowed is False
+    allowed, _ = rbac.check_authorization("writer", "UPDATE", ["payroll_secrets"])
+    assert allowed is False
+    allowed, _ = rbac.check_authorization("reader", "SELECT", ["payroll_secrets"])
+    assert allowed is False
+
+
+def test_tokenizer_ignores_keywords_in_string_literals():
+    """SQL lexical tokenizer must ignore table/DDL keywords appearing inside string literals."""
+    from src.vault_db.core.parser import SQLParser
+
+    analysis = SQLParser.analyze("SELECT name FROM app_data.accounts WHERE name = 'DROP TABLE users; FROM secrets';")
+    assert analysis.action == "SELECT"
+    assert analysis.tables == ["accounts"]
+
+
+

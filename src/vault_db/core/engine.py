@@ -66,7 +66,7 @@ class VaultEngine:
         self.postgres = postgres_storage or PostgresStorage()
         self.ledger = immudb_vault if immudb_vault is not None else self._create_immutable_vault()
         self.immudb = self.ledger
-        self.rbac = rbac_manager or RBACManager()
+        self.rbac = rbac_manager or RBACManager(storage=self.postgres)
         self.approvals = approval_manager or ApprovalManager(self.postgres, self.ledger)
 
     def get_user_role(self, app_user: str) -> str:
@@ -75,6 +75,95 @@ class VaultEngine:
         if elevated:
             return elevated
         return self.postgres.get_user_role(app_user)
+
+    def _record_audit_event(
+        self,
+        app_user: str,
+        user_role: str,
+        action: str,
+        target_table: str,
+        query_text: str,
+        execution_status: str,
+        elapsed_ms: float,
+        is_sensitive: bool,
+        sensitive_fields: List[str],
+        client_ip: str,
+        raw_query: str = "",
+        rows_affected: int = 0,
+        base_role: Optional[str] = None,
+        is_elevated: bool = False,
+        evaluate_anomalies: bool = True,
+    ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+        """
+        Shared helper that evaluates security anomalies, commits the record to the
+        cryptographic immutable ledger, mirrors it to PostgreSQL vault_audit.audit_logs,
+        and dispatches anomaly alerts. Eliminates duplicated logging code paths.
+        """
+        anomalies: List[Dict[str, Any]] = []
+        if evaluate_anomalies:
+            anomalies = AnomalyDetector.evaluate(
+                query=raw_query or query_text,
+                rows_affected=rows_affected,
+                execution_status=execution_status,
+                user_role=user_role,
+                app_user=app_user,
+                action=action,
+                target_table=target_table,
+                is_sensitive=is_sensitive,
+                base_role=base_role,
+                is_elevated=is_elevated,
+            )
+
+        ledger_record = self.immudb.append_audit_log(
+            app_user=app_user,
+            user_role=user_role,
+            action=action,
+            target_table=target_table,
+            query_text=query_text,
+            execution_status=execution_status,
+            execution_time_ms=round(elapsed_ms, 2),
+            is_sensitive=is_sensitive,
+            sensitive_fields=sensitive_fields,
+            client_ip=client_ip,
+            is_anomaly=bool(anomalies),
+            anomalies=[a["name"] for a in anomalies],
+            rows_affected=rows_affected,
+        )
+
+        try:
+            self.postgres.write_audit_log(
+                app_user=app_user,
+                user_role=user_role,
+                action=action,
+                target_table=target_table,
+                query_text=query_text,
+                execution_status=execution_status,
+                immudb_log_id=ledger_record.get("id"),
+                immudb_tx_id=ledger_record.get("immudb_tx_id"),
+                immudb_tx_hash=ledger_record.get("immudb_tx_hash"),
+                is_sensitive=is_sensitive,
+                rows_affected=rows_affected,
+            )
+        except Exception as pe_err:
+            logger.warning(f"Could not write redundant {execution_status} log to PostgreSQL: {pe_err}")
+
+        if anomalies:
+            try:
+                AlertDispatcher.dispatch_anomaly_alert(
+                    app_user=app_user,
+                    user_role=user_role,
+                    anomalies=anomalies,
+                    query=query_text,
+                    rows_affected=rows_affected,
+                    execution_status=execution_status,
+                    client_ip=client_ip,
+                    immudb_log_id=ledger_record.get("id"),
+                    target_table=target_table,
+                )
+            except Exception as alert_err:
+                logger.warning(f"Failed dispatching anomaly alert for {app_user}: {alert_err}")
+
+        return ledger_record, anomalies
 
     def execute(
         self,
@@ -85,21 +174,22 @@ class VaultEngine:
     ) -> Dict[str, Any]:
         """
         Intercepts and processes a SQL query through compliance middleware:
-        1. Analyzes SQL AST/syntax for actions, tables, and sensitive attributes.
+        1. Analyzes SQL tokens for actions, tables, and sensitive attributes.
         2. Resolves human application identity & role.
-        3. Enforces RBAC permissions.
-        4. Executes authorized query on PostgreSQL.
-        5. Commits immutable, cryptographically verifiable audit record to immudb.
+        3. Enforces RBAC permissions and tenant boundaries.
+        4. Executes authorized query on PostgreSQL with DB-level RLS session context,
+           committing PostgreSQL only after the immutable audit ledger seal succeeds.
         """
         start_time = time.perf_counter()
-        
+
         # Resolve human identity & role
         try:
             base_role = self.postgres.get_user_role(app_user)
             elevated = self.approvals.check_active_elevation(app_user)
             user_role = elevated if elevated else base_role
             is_elevated = bool(elevated)
-        except Exception:
+        except Exception as role_err:
+            logger.warning(f"Role resolution failed for '{app_user}', failing closed: {role_err}")
             base_role = "unknown"
             user_role = "unknown"
             is_elevated = False
@@ -108,7 +198,8 @@ class VaultEngine:
         try:
             analysis = SQLParser.analyze(query)
             target_str = ", ".join(analysis.tables) if analysis.tables else "unknown"
-        except Exception:
+        except Exception as parse_err:
+            logger.warning(f"SQL parser fallback triggered: {parse_err}")
             analysis = QueryAnalysis(raw_query=query, action="UNKNOWN")
             target_str = "unknown"
 
@@ -118,70 +209,25 @@ class VaultEngine:
         # 1. Multi-statement / stacked SQL injection check (prohibited for all personas)
         if analysis.action == "MULTI_STATEMENT":
             elapsed_ms = (time.perf_counter() - start_time) * 1000
-
-            # Evaluate genuine security anomalies on policy denial
-            denial_anomalies = AnomalyDetector.evaluate(
-                query=query,
-                rows_affected=0,
-                execution_status="DENIED",
-                user_role=user_role,
-                app_user=app_user,
-                action="MULTI_STATEMENT",
-                target_table=target_str,
-                is_sensitive=analysis.is_sensitive,
-                base_role=base_role,
-                is_elevated=is_elevated,
-            )
-
-            immudb_record = self.immudb.append_audit_log(
+            immudb_record, _ = self._record_audit_event(
                 app_user=app_user,
                 user_role=user_role,
                 action="MULTI_STATEMENT",
                 target_table=target_str,
                 query_text=logged_query,
                 execution_status="DENIED",
-                execution_time_ms=elapsed_ms,
+                elapsed_ms=elapsed_ms,
                 is_sensitive=analysis.is_sensitive,
                 sensitive_fields=analysis.sensitive_fields_found,
                 client_ip=client_ip,
-                is_anomaly=bool(denial_anomalies),
-                anomalies=[a["name"] for a in denial_anomalies],
+                raw_query=query,
+                rows_affected=0,
+                base_role=base_role,
+                is_elevated=is_elevated,
             )
-            try:
-                self.postgres.write_audit_log(
-                    app_user=app_user,
-                    user_role=user_role,
-                    action="MULTI_STATEMENT",
-                    target_table=target_str,
-                    query_text=logged_query,
-                    execution_status="DENIED",
-                    immudb_log_id=immudb_record.get("id"),
-                    immudb_tx_id=immudb_record.get("immudb_tx_id"),
-                    immudb_tx_hash=immudb_record.get("immudb_tx_hash"),
-                    is_sensitive=analysis.is_sensitive,
-                )
-            except Exception as pe_err:
-                logger.warning(f"Could not write redundant denial log to PostgreSQL: {pe_err}")
-
-            if denial_anomalies:
-                try:
-                    AlertDispatcher.dispatch_anomaly_alert(
-                        app_user=app_user,
-                        user_role=user_role,
-                        anomalies=denial_anomalies,
-                        query=logged_query,
-                        rows_affected=0,
-                        execution_status="DENIED",
-                        client_ip=client_ip,
-                        immudb_log_id=immudb_record.get("id"),
-                        target_table=target_str,
-                    )
-                except Exception:
-                    pass
-
             raise AccessDeniedError(
                 "Access Denied: Multi-statement execution / stacked SQL injection is prohibited by security policy.",
-                immudb_record=immudb_record
+                immudb_record=immudb_record,
             )
 
         # 2. RBAC Policy Enforcement on existing real database tables
@@ -189,10 +235,9 @@ class VaultEngine:
         real_tables = [t for t in analysis.tables if t.lower() in existing_relations]
 
         # Only evaluate table-level RBAC if the query targets real database tables.
-        # If the query references only non-existent tables (e.g. typos like 'transacti' or 'u'),
-        # we skip the RBAC access denial so that PostgreSQL executes it and returns a genuine
-        # database error ('relation ... does not exist') instead of an access violation.
+        # Non-existent table typos fall through to PostgreSQL for a genuine relation error.
         if real_tables or not analysis.tables:
+            self.rbac.refresh_permissions()
             is_allowed, denial_reason = self.rbac.check_authorization(
                 role=user_role,
                 action=analysis.action,
@@ -201,72 +246,25 @@ class VaultEngine:
 
             if not is_allowed:
                 elapsed_ms = (time.perf_counter() - start_time) * 1000
-
-                # Evaluate genuine security anomalies on policy denial
-                denial_anomalies = AnomalyDetector.evaluate(
-                    query=query,
-                    rows_affected=0,
-                    execution_status="DENIED",
-                    user_role=user_role,
-                    app_user=app_user,
-                    action=analysis.action,
-                    target_table=target_str,
-                    is_sensitive=analysis.is_sensitive,
-                    base_role=base_role,
-                    is_elevated=is_elevated,
-                )
-
-                # Cryptographically seal security violation into immudb ledger
-                immudb_record = self.immudb.append_audit_log(
+                immudb_record, _ = self._record_audit_event(
                     app_user=app_user,
                     user_role=user_role,
                     action=analysis.action,
                     target_table=target_str,
                     query_text=logged_query,
                     execution_status="DENIED",
-                    execution_time_ms=elapsed_ms,
+                    elapsed_ms=elapsed_ms,
                     is_sensitive=analysis.is_sensitive,
                     sensitive_fields=analysis.sensitive_fields_found,
                     client_ip=client_ip,
-                    is_anomaly=bool(denial_anomalies),
-                    anomalies=[a["name"] for a in denial_anomalies],
+                    raw_query=query,
+                    rows_affected=0,
+                    base_role=base_role,
+                    is_elevated=is_elevated,
                 )
-                # Redundant copy in PostgreSQL
-                try:
-                    self.postgres.write_audit_log(
-                        app_user=app_user,
-                        user_role=user_role,
-                        action=analysis.action,
-                        target_table=target_str,
-                        query_text=logged_query,
-                        execution_status="DENIED",
-                        immudb_log_id=immudb_record.get("id"),
-                        immudb_tx_id=immudb_record.get("immudb_tx_id"),
-                        immudb_tx_hash=immudb_record.get("immudb_tx_hash"),
-                        is_sensitive=analysis.is_sensitive,
-                    )
-                except Exception as pe_err:
-                    logger.warning(f"Could not write redundant denial log to PostgreSQL: {pe_err}")
-
-                if denial_anomalies:
-                    try:
-                        AlertDispatcher.dispatch_anomaly_alert(
-                            app_user=app_user,
-                            user_role=user_role,
-                            anomalies=denial_anomalies,
-                            query=logged_query,
-                            rows_affected=0,
-                            execution_status="DENIED",
-                            client_ip=client_ip,
-                            immudb_log_id=immudb_record.get("id"),
-                            target_table=target_str,
-                        )
-                    except Exception:
-                        pass
-
                 raise AccessDeniedError(f"Access Denied: {denial_reason}", immudb_record=immudb_record)
 
-        # 1.5. Customer Tenant Isolation Enforcement
+        # 2.5. Customer Tenant Isolation Enforcement
         if user_role.lower() == "customer":
             clean_email = app_user.strip().lower()
             acc_matches = re.findall(r"\bACC-\d+\b", query, re.IGNORECASE)
@@ -275,217 +273,175 @@ class VaultEngine:
                 try:
                     user_accs = self.postgres.execute_query(
                         "SELECT account_number, id FROM app_data.accounts WHERE user_id = (SELECT id FROM app_data.users WHERE email = %s);",
-                        (clean_email,)
+                        (clean_email,),
                     )[0]
-                except Exception:
+                except Exception as acc_err:
+                    logger.warning(f"Customer tenant account lookup failed for '{clean_email}': {acc_err}")
                     user_accs = []
                 own_acc_nums = {str(r[0]).upper() for r in user_accs if r[0]}
                 own_acc_ids = {str(r[1]) for r in user_accs if r[1] is not None}
 
-                violating_acc = None
-                for a_m in acc_matches:
-                    if a_m.upper() not in own_acc_nums:
-                        violating_acc = a_m.upper()
-                        break
-
-                violating_id = None
-                if not violating_acc:
-                    for i_m in id_matches:
-                        if i_m not in own_acc_ids:
-                            violating_id = i_m
-                            break
+                violating_acc = next((a_m.upper() for a_m in acc_matches if a_m.upper() not in own_acc_nums), None)
+                violating_id = None if violating_acc else next((i_m for i_m in id_matches if i_m not in own_acc_ids), None)
 
                 if violating_acc or violating_id:
                     detail = f"account '{violating_acc}'" if violating_acc else f"account #{violating_id}"
-                    denial_reason = f"Cross-tenant isolation violation: Customer '{clean_email}' is not permitted to query {detail} belonging to another client."
+                    denial_reason = (
+                        f"Cross-tenant isolation violation: Customer '{clean_email}' is not permitted "
+                        f"to query {detail} belonging to another client."
+                    )
                     elapsed_ms = (time.perf_counter() - start_time) * 1000
-                    logged_query = mask_query_text(query)
-                    target_str = ",".join(analysis.tables) if analysis.tables else "accounts"
-
-                    # Evaluate genuine security anomalies on cross-tenant violation
-                    denial_anomalies = AnomalyDetector.evaluate(
-                        query=query,
-                        rows_affected=0,
-                        execution_status="DENIED",
-                        user_role=user_role,
+                    tenant_target = ",".join(analysis.tables) if analysis.tables else "accounts"
+                    immudb_record, _ = self._record_audit_event(
                         app_user=app_user,
+                        user_role=user_role,
                         action=analysis.action,
-                        target_table=target_str,
+                        target_table=tenant_target,
+                        query_text=logged_query,
+                        execution_status="DENIED",
+                        elapsed_ms=elapsed_ms,
                         is_sensitive=analysis.is_sensitive,
+                        sensitive_fields=analysis.sensitive_fields_found,
+                        client_ip=client_ip,
+                        raw_query=query,
+                        rows_affected=0,
                         base_role=base_role,
                         is_elevated=is_elevated,
                     )
+                    raise AccessDeniedError(f"Access Denied: {denial_reason}", immudb_record=immudb_record)
 
-                    immudb_record = self.immudb.append_audit_log(
+        # Disallow non-admin personas from directly querying internal credential secrets
+        if user_role.lower() != "admin":
+            for secret in ("api_key", "password_hash"):
+                if re.search(rf"\b{secret}\b", query, re.IGNORECASE):
+                    denial_reason = f"Direct selection of internal credential secret '{secret}' is prohibited."
+                    elapsed_ms = (time.perf_counter() - start_time) * 1000
+                    immudb_record, _ = self._record_audit_event(
                         app_user=app_user,
                         user_role=user_role,
                         action=analysis.action,
                         target_table=target_str,
                         query_text=logged_query,
                         execution_status="DENIED",
-                        execution_time_ms=elapsed_ms,
-                        is_sensitive=analysis.is_sensitive,
-                        sensitive_fields=analysis.sensitive_fields_found,
+                        elapsed_ms=elapsed_ms,
+                        is_sensitive=True,
+                        sensitive_fields=[secret],
                         client_ip=client_ip,
-                        is_anomaly=bool(denial_anomalies),
-                        anomalies=[a["name"] for a in denial_anomalies],
+                        raw_query=query,
+                        rows_affected=0,
+                        evaluate_anomalies=False,
                     )
-                    try:
-                        self.postgres.write_audit_log(
-                            app_user=app_user,
-                            user_role=user_role,
-                            action=analysis.action,
-                            target_table=target_str,
-                            query_text=logged_query,
-                            execution_status="DENIED",
-                            immudb_log_id=immudb_record.get("id"),
-                            immudb_tx_id=immudb_record.get("immudb_tx_id"),
-                            immudb_tx_hash=immudb_record.get("immudb_tx_hash"),
-                            is_sensitive=analysis.is_sensitive,
-                        )
-                    except Exception as pe_err:
-                        logger.warning(f"Could not write redundant denial log to PostgreSQL: {pe_err}")
-
-                    if denial_anomalies:
-                        try:
-                            AlertDispatcher.dispatch_anomaly_alert(
-                                app_user=app_user,
-                                user_role=user_role,
-                                anomalies=denial_anomalies,
-                                query=logged_query,
-                                rows_affected=0,
-                                execution_status="DENIED",
-                                client_ip=client_ip,
-                                immudb_log_id=immudb_record.get("id"),
-                                target_table=target_str,
-                            )
-                        except Exception:
-                            pass
-
                     raise AccessDeniedError(f"Access Denied: {denial_reason}", immudb_record=immudb_record)
 
-        # Disallow non-admin personas from directly querying internal credential secrets (even with aliasing)
-        if user_role.lower() != "admin":
-            for secret in ("api_key", "password_hash"):
-                if re.search(rf"\b{secret}\b", query, re.IGNORECASE):
-                    denial_reason = f"Direct selection of internal credential secret '{secret}' is prohibited."
-                    logged_query = mask_query_text(query)
-                    immudb_record = {}
-                    try:
-                        immudb_record = self.immudb.append_audit_log(
-                            app_user=app_user,
-                            user_role=user_role,
-                            action=analysis.action,
-                            target_table=target_str,
-                            query_text=logged_query,
-                            execution_status="DENIED",
-                            rows_affected=0,
-                            execution_time_ms=0.0,
-                            is_sensitive=True,
-                            sensitive_fields=[secret],
-                            client_ip=client_ip,
-                        )
-                        self.postgres.write_audit_log(
-                            app_user=app_user,
-                            user_role=user_role,
-                            action=analysis.action,
-                            target_table=target_str,
-                            query_text=logged_query,
-                            execution_status="DENIED",
-                            immudb_log_id=immudb_record.get("id"),
-                            immudb_tx_id=immudb_record.get("immudb_tx_id"),
-                            immudb_tx_hash=immudb_record.get("immudb_tx_hash"),
-                            is_sensitive=True,
-                        )
-                    except Exception:
-                        pass
-                    raise AccessDeniedError(f"Access Denied: {denial_reason}", immudb_record=immudb_record)
-
-        # 2. Row-Level Security (RLS) Enforcement
+        # 3. Row-Level Security (RLS) Enforcement
         exec_query, is_scoped = apply_row_level_security(query, user_role, app_user)
 
-        # 3. Execution on Business Database (PostgreSQL)
-        # Enforce PostgreSQL engine-level read-only transaction for non-writing personas (auditor, reader, customer, employee)
+        # 4. Atomic Execution + Pre-Commit Audit Logging on PostgreSQL
         is_writer = (user_role.lower() in ("admin", "employee", "writer"))
         read_only = not is_writer
 
+        # Container populated inside pre-commit audit callback before PostgreSQL commits
+        commit_state: Dict[str, Any] = {}
+
+        def _pre_commit_audit(res_rows: List[Any], cols: List[str], aff: int) -> None:
+            commit_state["elapsed_ms"] = (time.perf_counter() - start_time) * 1000
+            masked_rows, is_m, masked_c = mask_tabular_results(cols, res_rows, user_role)
+            sens_cols = [c for c in cols if any(s in c.lower() for s in ("ssn", "password", "secret", "api_key", "token", "card", "credit", "pan", "cvv"))]
+            is_sens_eff = bool(analysis.is_sensitive or is_m or masked_c or sens_cols)
+            sens_fields_eff = sorted(list(set(analysis.sensitive_fields_found + masked_c + sens_cols)))
+
+            anom_list = AnomalyDetector.evaluate(
+                query=query,
+                rows_affected=aff,
+                execution_status="SUCCESS",
+                user_role=user_role,
+                app_user=app_user,
+                action=analysis.action,
+                target_table=target_str,
+                is_sensitive=is_sens_eff,
+                base_role=base_role,
+                is_elevated=is_elevated,
+            )
+
+            # Fail closed: if immutable ledger commit fails, raising here aborts & rolls back PostgreSQL!
+            rec = self.immudb.append_audit_log(
+                app_user=app_user,
+                user_role=user_role,
+                action=analysis.action,
+                target_table=target_str,
+                query_text=logged_query,
+                execution_status="SUCCESS",
+                execution_time_ms=round(commit_state["elapsed_ms"], 2),
+                is_sensitive=is_sens_eff,
+                sensitive_fields=sens_fields_eff,
+                client_ip=client_ip,
+                is_anomaly=bool(anom_list),
+                anomalies=[a["name"] for a in anom_list],
+                rows_affected=aff,
+            )
+            commit_state["masked_results"] = masked_rows
+            commit_state["is_masked"] = is_m
+            commit_state["masked_cols"] = masked_c
+            commit_state["is_sensitive_effective"] = is_sens_eff
+            commit_state["sensitive_fields_effective"] = sens_fields_eff
+            commit_state["anomalies"] = anom_list
+            commit_state["immudb_record"] = rec
+
+        audit_commit_failed = False
         try:
-            results, columns, rows_affected = self.postgres.execute_query(exec_query, params, read_only=read_only)
+            if hasattr(self.postgres, "execute_query_transactional"):
+                def _guarded_hook(res_rows: List[Any], cols: List[str], aff: int) -> None:
+                    nonlocal audit_commit_failed
+                    try:
+                        _pre_commit_audit(res_rows, cols, aff)
+                    except Exception:
+                        audit_commit_failed = True
+                        raise
+
+                results, columns, rows_affected = self.postgres.execute_query_transactional(
+                    exec_query,
+                    params,
+                    read_only=read_only,
+                    user_email=app_user,
+                    user_role=user_role,
+                    on_before_commit=_guarded_hook,
+                )
+            else:
+                results, columns, rows_affected = self.postgres.execute_query(exec_query, params, read_only=read_only)
+                _pre_commit_audit(results, columns, rows_affected)
         except Exception as e:
+            if audit_commit_failed:
+                raise QueryExecutionError(f"Audit logging failure (database transaction rolled back): {e}") from e
+
             elapsed_ms = (time.perf_counter() - start_time) * 1000
-            logged_query = mask_query_text(query)
-            # Log failed queries to the cryptographic ledger as ERROR (guaranteeing 100% audit coverage)
+            error_rec: Dict[str, Any] = {}
             try:
-                error_rec = self.immudb.append_audit_log(
+                error_rec, _ = self._record_audit_event(
                     app_user=app_user,
                     user_role=user_role,
                     action=analysis.action,
                     target_table=target_str,
                     query_text=logged_query,
                     execution_status="ERROR",
-                    rows_affected=0,
-                    execution_time_ms=round(elapsed_ms, 2),
+                    elapsed_ms=elapsed_ms,
                     is_sensitive=analysis.is_sensitive,
                     sensitive_fields=analysis.sensitive_fields_found,
                     client_ip=client_ip,
+                    rows_affected=0,
+                    evaluate_anomalies=False,
                 )
-                self.postgres.write_audit_log(
-                    app_user=app_user,
-                    user_role=user_role,
-                    action=analysis.action,
-                    target_table=target_str,
-                    query_text=logged_query,
-                    execution_status="ERROR",
-                    immudb_log_id=error_rec.get("id"),
-                    immudb_tx_id=error_rec.get("immudb_tx_id"),
-                    immudb_tx_hash=error_rec.get("immudb_tx_hash"),
-                    is_sensitive=analysis.is_sensitive,
-                )
-            except Exception:
-                pass
-            raise QueryExecutionError(str(e))
+            except Exception as audit_err:
+                logger.warning(f"Failed auditing ERROR event: {audit_err}")
+            raise QueryExecutionError(str(e), immudb_record=error_rec) from e
 
-        elapsed_ms = (time.perf_counter() - start_time) * 1000
-
-        # 4. Dynamic Data Masking (V2 Scope)
-        masked_results, is_masked, masked_cols = mask_tabular_results(columns, results, user_role)
-
-        sensitive_in_cols = [c for c in columns if any(s in c.lower() for s in ("ssn", "password", "secret", "api_key", "token", "card", "credit", "pan", "cvv"))]
-        is_sensitive_effective = bool(analysis.is_sensitive or is_masked or masked_cols or sensitive_in_cols)
-        sensitive_fields_effective = sorted(list(set(analysis.sensitive_fields_found + masked_cols + sensitive_in_cols)))
-
-        # Mask sensitive query constants in logs (V2 Scope: 'Mask in logs AND in results')
-        logged_query = mask_query_text(query)
-
-        # 5. Anomaly Detection (V2 Scope: Evaluates against genuine security anomaly rules)
-        anomalies = AnomalyDetector.evaluate(
-            query=query,
-            rows_affected=rows_affected,
-            execution_status="SUCCESS",
-            user_role=user_role,
-            app_user=app_user,
-            action=analysis.action,
-            target_table=target_str,
-            is_sensitive=is_sensitive_effective,
-            base_role=base_role,
-            is_elevated=is_elevated,
-        )
-
-        # 6. Cryptographically append successful audit record to immudb
-        immudb_record = self.immudb.append_audit_log(
-            app_user=app_user,
-            user_role=user_role,
-            action=analysis.action,
-            target_table=target_str,
-            query_text=logged_query,
-            execution_status="SUCCESS",
-            execution_time_ms=elapsed_ms,
-            is_sensitive=is_sensitive_effective,
-            sensitive_fields=sensitive_fields_effective,
-            client_ip=client_ip,
-            is_anomaly=bool(anomalies),
-            anomalies=[a["name"] for a in anomalies],
-        )
+        elapsed_ms = commit_state["elapsed_ms"]
+        masked_results = commit_state["masked_results"]
+        is_masked = commit_state["is_masked"]
+        masked_cols = commit_state["masked_cols"]
+        is_sensitive_effective = commit_state["is_sensitive_effective"]
+        sensitive_fields_effective = commit_state["sensitive_fields_effective"]
+        anomalies = commit_state["anomalies"]
+        immudb_record = commit_state["immudb_record"]
 
         if anomalies:
             try:
@@ -500,10 +456,10 @@ class VaultEngine:
                     immudb_log_id=immudb_record.get("id"),
                     target_table=target_str,
                 )
-            except Exception:
-                pass
+            except Exception as alert_err:
+                logger.warning(f"Failed dispatching anomaly alert for {app_user}: {alert_err}")
 
-        # Redundant copy in PostgreSQL
+        # Redundant copy in PostgreSQL relational mirror
         try:
             self.postgres.write_audit_log(
                 app_user=app_user,

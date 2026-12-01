@@ -114,8 +114,8 @@ async def get_logs(
                     entry_dt = entry_dt.replace(tzinfo=timezone.utc)
                 if entry_dt < cutoff:
                     continue
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug(f"Skipping entry with unparseable timestamp in /logs: {exc}")
 
         tx_val = entry.get("immudb_tx_id") or entry.get("tx_id") or entry.get("id")
         entry["tx_id"] = tx_val
@@ -416,8 +416,8 @@ async def get_dashboard_stats():
             if immu_total > total:
                 total = immu_total
                 success_count = max(0, total - denied_count)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"Could not read ledger counter during dashboard stats sync: {exc}")
     except Exception as e:
         logger.warning(f"Error querying Postgres for dashboard stats: {e}")
         logs = eng.get_audit_logs(limit=1000, source="immudb")
@@ -435,16 +435,16 @@ async def get_dashboard_stats():
         """)
         if grants_res and grants_res[0]:
             active_grants_count = int(grants_res[0][0] or 0)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug(f"Could not query active grants count for stats: {exc}")
 
     # Count recent anomaly alerts
     anomaly_count = 0
     try:
         from src.vault_db.core.alerts import AlertDispatcher
         anomaly_count = len(AlertDispatcher.get_recent_alerts())
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug(f"Could not query active grants count for stats: {exc}")
 
     return {
         "total_audited": total,
@@ -507,8 +507,8 @@ async def export_pdf_report(
             if s_dt.tzinfo is None:
                 s_dt = s_dt.replace(tzinfo=timezone.utc)
             cutoff_start = s_dt
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"Could not read ledger counter during dashboard stats sync: {exc}")
 
     if end_date:
         try:
@@ -517,8 +517,8 @@ async def export_pdf_report(
             if e_dt.tzinfo is None:
                 e_dt = e_dt.replace(tzinfo=timezone.utc)
             cutoff_end = e_dt
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"Could not read ledger counter during dashboard stats sync: {exc}")
 
     # Dynamic customer identification markers for GDPR Art. 15 Subject Access verification
     target_email = None
@@ -617,8 +617,8 @@ async def export_pdf_report(
                     continue
                 if cutoff_end and entry_dt > cutoff_end:
                     continue
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug(f"Skipping entry with unparseable timestamp in /logs: {exc}")
         filtered_logs.append(l)
 
     ledger_state = eng.get_ledger_state()
