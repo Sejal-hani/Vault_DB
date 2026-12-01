@@ -355,12 +355,20 @@
         }
       }
 
-      if (!isCustomer) {
-        loadApprovals();
-        loadAlerts();
-      } else {
+      const expHead = document.getElementById('explorer-thead');
+      const expBody = document.getElementById('explorer-tbody');
+      if (isCustomer) {
+        if (expHead) expHead.innerHTML = '';
+        if (expBody) expBody.innerHTML = '';
         const notifPanel = document.getElementById('sidebar-notifs-panel');
         if (notifPanel) notifPanel.style.display = 'none';
+      } else {
+        loadApprovals();
+        loadAlerts();
+        exploreTableData(currentTable, currentPage, currentPageSize);
+        if (currentViewId === 'view-ledger') {
+          loadAuditLogs();
+        }
       }
     }
 
@@ -369,6 +377,12 @@
       document.querySelectorAll('.persona-btns .persona-btn').forEach(b => b.classList.remove('active'));
       const activeBtn = document.getElementById(`btn-persona-${persona}`);
       if (activeBtn) activeBtn.classList.add('active');
+
+      // Immediately clear previous persona's table data so privileged values never linger while switching
+      const expHead = document.getElementById('explorer-thead');
+      const expBody = document.getElementById('explorer-tbody');
+      if (expHead) expHead.innerHTML = '<tr><th>Loading schema...</th></tr>';
+      if (expBody) expBody.innerHTML = '';
 
       try {
         const resp = await fetch(`${API}/api/auth/demo-login/${persona}`, { method: 'POST' });
@@ -1261,9 +1275,10 @@
       if (tbody) tbody.innerHTML = '';
 
       try {
+        const reqToken = currentAuth ? currentAuth.token : '';
         const resp = await fetch(`${API}/api/tables/${tableName}?limit=${limit}&page=${page}`, { headers: getAuthHeaders() });
-        if (tableName !== currentTable) {
-          // Stale response from a previous table request; discard
+        if (tableName !== currentTable || (currentAuth ? currentAuth.token : '') !== reqToken) {
+          // Stale response from a previous table or previous persona; discard
           return;
         }
         if (!resp.ok) {
@@ -1272,7 +1287,7 @@
           return;
         }
         const data = await resp.json();
-        if (tableName !== currentTable) {
+        if (tableName !== currentTable || (currentAuth ? currentAuth.token : '') !== reqToken) {
           return;
         }
 
