@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/style.css?v=2.3.2">
+  <link rel="stylesheet" href="/static/css/style.css?v=2.3.3">
 </head>
 
 <body>
@@ -61,12 +61,12 @@
     </nav>
 
     <!-- Leftmost Incoming Requests & Notifications Panel -->
-    <div id="sidebar-notifs-panel" style="margin: 12px 8px; padding: 10px 8px; border: 1px solid var(--border); border-radius: 8px; background: #111113; flex-shrink: 0; display: none;">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 0 4px;">
+    <div id="sidebar-notifs-panel" style="margin: auto 8px 12px 8px; padding: 10px 8px; border: 1px solid var(--border); border-radius: 8px; background: #111113; flex: 0 1 auto; min-height: 0; overflow: hidden; flex-direction: column; display: none;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 0 4px; flex-shrink: 0;">
         <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #ffffff;">NOTIFICATIONS</span>
         <span id="sidebar-notif-count" style="background: #272115; color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); padding: 1px 8px; border-radius: 12px; font-size: 10.5px; font-family: var(--font-mono); font-weight: 700;">0</span>
       </div>
-      <div id="sidebar-notifs-list" style="display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto;">
+      <div id="sidebar-notifs-list" style="display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 2px;">
       </div>
     </div>
   </aside>
@@ -639,6 +639,6 @@
   </div>
 
   <!-- Smooth External Modular JavaScript -->
-  <script src="/static/js/app.js?v=2.3.0"></script>
+  <script src="/static/js/app.js?v=2.3.3"></script>
 </body>
 </html>
