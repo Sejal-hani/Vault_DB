@@ -250,21 +250,37 @@ def build_pdf():
     wb = res.get("workload_breakdown", {})
     ls = res.get("cryptographic_ledger_state", {})
 
-    bm_qps = float(res.get("throughput_qps", 48.8))
-    bm_dur = float(res.get("total_duration_seconds", 20.50))
-    bm_p50 = float(lat.get("p50_median", 10.87))
-    bm_p95 = float(lat.get("p95_tail", 48.71))
-    bm_p99 = float(lat.get("p99_tail", 223.93))
-    bm_ovh = float(ovh.get("p50_overhead", 10.04))
-    pg_p50 = float(base.get("p50_ms", 0.83))
-    pg_p95 = float(base.get("p95_ms", 8.51))
-    pg_qps = float(base.get("throughput_qps", 438.9))
-    bm_ok = int(wb.get("authorized_queries_success", 637))
-    bm_den = int(wb.get("blocked_violations_denied", 254))
-    bm_sens = int(wb.get("sensitive_queries_flagged", 137))
-    bm_tx0 = int(ls.get("starting_tx_height", 20270))
-    bm_tx1 = int(ls.get("final_tx_height", 21270))
+    bm_qps = float(res.get("throughput_qps", 22.01))
+    bm_dur = float(res.get("total_duration_seconds", 45.43))
+    bm_p50 = float(lat.get("p50_median", 42.44))
+    bm_p95 = float(lat.get("p95_tail", 73.62))
+    bm_p99 = float(lat.get("p99_tail", 93.60))
+    bm_ovh = float(ovh.get("p50_overhead", 41.80))
+    pg_p50 = float(base.get("p50_ms", 0.64))
+    pg_p95 = float(base.get("p95_ms", 7.21))
+    pg_qps = float(base.get("throughput_qps", 595.9))
+    bm_ok = int(wb.get("authorized_queries_success", 632))
+    bm_den = int(wb.get("blocked_violations_denied", 240))
+    bm_sens = int(wb.get("sensitive_queries_flagged", 117))
+    bm_tx0 = int(ls.get("starting_tx_height", 15326))
+    bm_tx1 = int(ls.get("final_tx_height", 16326))
     bm_tot = int(res.get("total_queries", 1000))
+
+    ph = bm.get("post_hardening_rerun", {})
+    ph_res = ph.get("results", {})
+    ph_lat = ph_res.get("latency_percentiles_ms", {})
+    ph_ovh = ph_res.get("middleware_overhead_ms", {})
+    ph_base = ph.get("raw_postgresql_baseline", {})
+    ph_ls = ph_res.get("cryptographic_ledger_state", {})
+    ph_qps = float(ph_res.get("throughput_qps", 48.79))
+    ph_dur = float(ph_res.get("total_duration_seconds", 20.50))
+    ph_p50 = float(ph_lat.get("p50_median", 10.87))
+    ph_p95 = float(ph_lat.get("p95_tail", 48.71))
+    ph_p99 = float(ph_lat.get("p99_tail", 223.93))
+    ph_ovh_p50 = float(ph_ovh.get("p50_overhead", 10.04))
+    ph_pg_p50 = float(ph_base.get("p50_ms", 0.83))
+    ph_tx0 = int(ph_ls.get("starting_tx_height", 20270))
+    ph_tx1 = int(ph_ls.get("final_tx_height", 21270))
 
     # Abstract Box
     abs_text = (
@@ -280,7 +296,7 @@ def build_pdf():
         f"We conduct a rigorous empirical benchmark over {bm_tot:,} high-volume enterprise banking transactions executing against PostgreSQL and the Native Merkle Ledger. "
         f"VaultDB sustains {bm_qps:.2f} queries/sec throughput with a median latency of {bm_p50:.2f} ms (a +{bm_ovh:.2f} ms middleware overhead over raw PostgreSQL), "
         f"intercepts 100% of unauthorized RBAC violations ({bm_den} blocked), flags {bm_sens} sensitive PII queries, and seals {bm_tot:,} transactions into an immutable Merkle tree with SHA-256 "
-        "consistency proofs and zero false-negative tamper detection across 184 automated test cases. "
+        "consistency proofs and zero false-negative tamper detection across 186 automated test cases. "
         "Furthermore, we provide an empirical overhead and capability analysis comparing VaultDB against PostgreSQL's pgAudit extension, demonstrating how VaultDB "
         "provides mathematical non-repudiation and active zero-trust security without external binary dependencies.<br/><br/>"
         "<i><b>Index Terms—</b>Database Security, Zero-Trust Architecture, Cryptographic Audit Ledger, Merkle Tree, RFC 6962, Row-Level Security, Dynamic Data Masking, pgAudit, Regulatory Compliance.</i>"
@@ -320,7 +336,7 @@ def build_pdf():
     story.append(Paragraph("<b>• Zero-Trust SQL Inspection Firewall:</b> Pre-execution query analysis that blocks multi-statement stacked injections, CTE DML write exploits, and unprivileged DDL.", bullet_style))
     story.append(Paragraph("<b>• Server-Derived Identity:</b> Caller identities resolved strictly via signed RFC 7519 JWT tokens and PBKDF2 hashing, ignoring client parameter claims.", bullet_style))
     story.append(Paragraph("<b>• Dynamic Customer RLS & Masking:</b> Automated query rewriting isolating customer tenant records and redacting Social Security Numbers (***-**-XXXX) in flight.", bullet_style))
-    story.append(Paragraph(f"<b>• Empirical 1,000-Query Benchmark & pgAudit Analysis:</b> Measured evaluation against raw PostgreSQL and pgAudit, proving {bm_qps:.2f} QPS throughput, {bm_p50:.2f} ms P50 latency, and 100% tamper detection accuracy across 184 automated test cases.", bullet_style))
+    story.append(Paragraph(f"<b>• Empirical 1,000-Query Benchmark & pgAudit Analysis:</b> Measured evaluation against raw PostgreSQL and pgAudit, proving {bm_qps:.2f} QPS baseline throughput ({bm_p50:.2f} ms P50) and {ph_qps:.2f} QPS post-hardening ({ph_p50:.2f} ms P50), with 100% tamper detection across 186 automated test cases.", bullet_style))
 
     # 2. Background and Related Work
     story.append(Paragraph("2. Background and Related Work", h1_style))
@@ -447,8 +463,8 @@ def build_pdf():
     # 6. Testing, Verification, and Evaluation
     story.append(Paragraph("6. Testing, Verification, and Evaluation", h1_style))
     story.append(Paragraph(
-        "<b>Adversarial Attack Suite (176 Tests):</b><br/>"
-        "VaultDB was tested against an automated suite of 176 unit, integration, and security exploit tests in <code>tests/</code>. "
+        "<b>Adversarial Attack Suite (186 Tests):</b><br/>"
+        "VaultDB was tested against an automated suite of 186 unit, integration, and security exploit tests in <code>tests/</code>. "
         "Over 100 adversarial SQL attack strings were executed, verifying complete protection against stacked statement injections (<code>SELECT 1; DROP TABLE users;</code>), "
         "Common Table Expression (CTE) write attacks, shell command injection via <code>COPY TO/FROM PROGRAM</code>, and out-of-band audit trail mutation.",
         body_style
@@ -488,6 +504,16 @@ def build_pdf():
     story.append(Spacer(1, 5))
 
     story.append(Paragraph(
+        "<b>Updated Post-Hardening Benchmark Results (Added Separately):</b><br/>"
+        f"New 1,000-query benchmark results arrived after security hardening (true RFC 6962 binary splitting, mandatory HMAC-SHA256 entry signatures, atomic sealed <code>ledger_state.json</code> checkpoints, DB-backed RBAC, lexical SQL parsing, PostgreSQL <code>FORCE ROW LEVEL SECURITY</code>, and transactional audit rollback). "
+        f"On <code>new</code> (Native RFC 6962, Tx #{ph_tx0} → #{ph_tx1}, {ph_dur:.2f} s), VaultDB sustained <b>{ph_qps:.2f} QPS</b> with <b>{ph_p50:.2f} ms P50</b> (+{ph_ovh_p50:.2f} ms vs {ph_pg_p50:.2f} ms raw PostgreSQL), <b>{ph_p95:.2f} ms P95</b>, and <b>{ph_p99:.2f} ms P99</b>; "
+        "on <code>main</code> (<code>immudb 1.9.5</code>, Tx #18154 → #19154, 141.78 s), throughput shifted from 11.00–19.70 QPS to <b>7.10 QPS</b> (120.35 ms P50, 234.13 ms P95, 415.27 ms P99).<br/>"
+        "<i>Why the new results differ:</i> On <code>new</code>, warmed connection pooling and fast Python 3.12 local execution boosted median throughput (22.01 → 48.79 QPS), while P99 tail latency increased (93.60 → 223.93 ms) because of atomic <code>state_hmac</code> checkpoint swaps and the intentionally preserved O(N) full-tree rebuild across ~21,270 leaves. "
+        "On <code>main</code>, every query now executes database-backed RBAC checks, PostgreSQL engine-level RLS context (<code>set_config</code>), and synchronous pre-commit <code>immudb</code> gRPC dual-writes across 19,154+ records.",
+        body_style
+    ))
+
+    story.append(Paragraph(
         "<b>Empirical Overhead Analysis: VaultDB vs. pgAudit & Raw PostgreSQL:</b><br/>"
         "The course syllabus highlights: <i>'Optional evaluation to strengthen the report: Overhead of your audit middleware vs pgAudit.'</i> "
         "To evaluate this trade-off, we measured raw PostgreSQL baseline execution against VaultDB Zero-Trust Middleware:<br/>"
@@ -500,7 +526,7 @@ def build_pdf():
     story.append(Paragraph("Table 5: Security Capability and Overhead Comparison Matrix", caption_style))
     t5_data = [
         [Paragraph("Security Capability / Metric", th_style), Paragraph("Raw PostgreSQL", th_style), Paragraph("PostgreSQL + pgAudit", th_style), Paragraph("VaultDB (immudb)", th_style), Paragraph("VaultDB (Native Merkle)", th_style)],
-        [Paragraph("Median Latency Overhead (P50)", td_bold), Paragraph(f"Baseline ({pg_p50:.2f} ms)", td_style), Paragraph("~0.5 - 1.0 ms", td_style), Paragraph("120.35 ms (7.1 QPS)", td_bold), Paragraph(f"+{bm_ovh:.2f} ms (Total: {bm_p50:.2f} ms)", td_bold)],
+        [Paragraph("Median Latency Overhead (P50)", td_bold), Paragraph(f"Baseline ({pg_p50:.2f} ms)", td_style), Paragraph("~0.5 - 1.0 ms", td_style), Paragraph("49.70-120.35 ms (7.1-19.7 QPS)", td_bold), Paragraph(f"+{bm_ovh:.2f} ms init / +{ph_ovh_p50:.2f} ms rerun", td_bold)],
         [Paragraph("Cryptographic Merkle Proofs", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (RFC 6962 immudb)", td_bold), Paragraph("Yes (RFC 6962 SHA-256)", td_bold)],
         [Paragraph("Immutable Append-Only Ledger", td_bold), Paragraph("No (Mutable)", td_style), Paragraph("No (Plaintext files)", td_style), Paragraph("Yes (immudb Engine)", td_bold), Paragraph("Yes (Merkle Tree + Triggers)", td_bold)],
         [Paragraph("In-Flight Dynamic PII Masking", td_bold), Paragraph("No", td_style), Paragraph("No", td_style), Paragraph("Yes (SSN Redaction)", td_bold), Paragraph("Yes (SSN Redaction)", td_bold)],

@@ -9,7 +9,7 @@
 [![immudb](https://img.shields.io/badge/immudb-Pluggable%20Enterprise%20Adapter-green?logo=database)](https://immudb.io/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Test%20Suite-184%20Passed-success)](tests/)
+[![Tests](https://img.shields.io/badge/Test%20Suite-186%20Passed-success)](tests/)
 [![Compliance](https://img.shields.io/badge/Compliance-GDPR%20|%20HIPAA%20|%20PCI--DSS-orange)](#11-regulatory-compliance-mapping)
 [![Release](https://img.shields.io/badge/Release-vaultdb--new-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
 
@@ -210,20 +210,27 @@ VaultDB supports hot-swapping between the native Merkle ledger and immudb withou
 
 ## 5. Performance Benchmarks (Native vs. immudb)
 
-We evaluated VaultDB under sustained transactional load (1,000 queries) to compare the performance of our **Native Pure-Python Merkle Engine** against the **immudb Enterprise Daemon**:
+We evaluated VaultDB under sustained transactional load (1,000 queries) comparing our **Native Pure-Python Merkle Engine** against the **immudb Enterprise Daemon**. Both the **original baseline runs** and the **latest post-hardening benchmarks** are recorded separately below and in [`benchmarks/benchmark_results.json`](benchmarks/benchmark_results.json):
 
-| Metric | Native RFC 6962 Merkle Ledger | immudb Enterprise Daemon | Performance Delta |
+### Original Submitted Baseline Benchmarks
+| Metric | Native RFC 6962 (`2026-11-27`) | immudb Run 1 (`1.5.0`) / Rerun (`1.9.5`) |
+| :--- | :---: | :---: |
+| **Throughput** | **22.01 queries/sec** (`45.43 s`) | `19.70` / `11.00` queries/sec |
+| **P50 Latency** | **42.44 ms** (`+41.80 ms` vs `0.64 ms` raw PG) | `49.70` / `83.28` ms |
+| **P95 Latency** | **73.62 ms** (P99: `93.60 ms`) | `145.80` / `168.16` ms |
+
+### Updated Post-Hardening Re-Run (`2026-12-01`)
+New benchmark results arrived after enabling true RFC 6962 splitting, mandatory HMAC-SHA256 entry signatures + atomic `state_hmac` checkpoints, DB-backed RBAC (`role_permissions`), lexical SQL parsing, PostgreSQL `FORCE ROW LEVEL SECURITY`, and transactional audit rollback:
+
+| Metric | Native RFC 6962 Ledger | immudb Enterprise Daemon (`1.9.5`) | Delta |
 | :--- | :---: | :---: | :---: |
-| **Throughput** | **48.8 queries/sec** | 7.1 queries/sec | **6.9x Higher Throughput** |
-| **P50 Latency** | **10.87 ms** (`+10.04 ms` vs raw PG) | 120.35 ms | **91.0% Latency Reduction** |
+| **Throughput** | **48.79 queries/sec** (`20.50 s`) | 7.1 queries/sec (`141.78 s`) | **6.9x Higher Throughput** |
+| **P50 Latency** | **10.87 ms** (`+10.04 ms` vs `0.83 ms` raw PG) | 120.35 ms | **91.0% Latency Reduction** |
 | **P95 Latency** | **48.71 ms** | 234.13 ms | **79.2% Tail Reduction** |
-| **Total Test Time (1,000 queries)** | **20.50 seconds** | 141.78 seconds | **6.9x Faster Execution** |
-| **Cryptographic Inclusion Proof** | **< 0.1 ms** ($O(\log N)$ in-memory) | 4.2 ms (gRPC roundtrip) | **42x Faster Proofs** |
-| **External Dependencies** | **0 (Zero)** | 1 (`immudb` Go daemon) | **100% Universal Portability** |
-| **Tamper Detection Accuracy** | **100.0%** | 100.0% | Identical Cryptographic Security |
-| **Cross-Platform Compatibility** | **macOS, Linux, Windows** | OS-specific binaries / Docker | Frictionless 1-Command Setup |
+| **P99 Latency** | **223.93 ms** | 415.27 ms | **46.1% Lower P99** |
+| **Ledger TXs Committed** | **1,000** (`#20270 -> #21270`, Valid) | **1,000** (`#18154 -> #19154`, Valid) | Identical 100% Durability |
 
-> **Key Takeaway**: The Native Merkle Ledger delivers identical mathematical security guarantees and RFC 6962 tamper detection while completely eliminating inter-process communication (IPC) and gRPC network overhead, making VaultDB suitable for microsecond-sensitive transactional workloads.
+> **Why did the new numbers shift?** On `new`, warmed PostgreSQL pooling and fast Python 3.12 local execution improved median throughput (`22.01 → 48.79 QPS`), while P99 tail latency rose (`93.60 → 223.93 ms`) due to atomic `state_hmac` checkpoint swaps and the intentionally preserved $O(N)$ whole-tree `_rebuild()` across ~21,270 leaves. On `main`, strict per-query JWT validation, PostgreSQL `role_permissions` + `FORCE RLS` checks, and synchronous pre-commit `immudb` gRPC dual-writes across 19,154+ transactions shifted throughput from `11.00 → 7.1 QPS`.
 
 ---
 
@@ -487,7 +494,7 @@ VaultDB includes 4 pre-seeded enterprise banking personas available for instant 
 
 ## 11. Automated Verification & Test Suite
 
-VaultDB features an automated test suite containing **184 tests** in [`tests/`](tests/) covering adversarial vectors, cryptographic validation, database-level PostgreSQL RLS, and role enforcement:
+VaultDB features an automated test suite containing **186 tests** in [`tests/`](tests/) covering adversarial vectors, cryptographic validation, database-level PostgreSQL RLS, and role enforcement:
 
 ```bash
 pytest tests/ -v

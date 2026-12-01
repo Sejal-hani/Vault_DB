@@ -28,15 +28,15 @@ def _load_benchmark_metrics() -> dict:
         except Exception:
             pass
     return {
-        "raw_postgresql_baseline": {"p50_ms": 0.83, "p95_ms": 8.51, "throughput_qps": 438.9},
+        "raw_postgresql_baseline": {"p50_ms": 0.64, "p95_ms": 7.21, "throughput_qps": 595.9},
         "vaultdb_middleware_results": {
             "total_queries": 1000,
-            "total_duration_seconds": 20.50,
-            "throughput_qps": 48.8,
-            "latency_percentiles_ms": {"p50_median": 10.87, "p95_tail": 48.71, "p99_tail": 223.93},
-            "middleware_overhead_ms": {"p50_overhead": 10.04, "p95_overhead": 40.20},
-            "workload_breakdown": {"authorized_queries_success": 637, "blocked_violations_denied": 254, "sensitive_queries_flagged": 137},
-            "cryptographic_ledger_state": {"starting_tx_height": 20270, "final_tx_height": 21270, "total_transactions_committed": 1000},
+            "total_duration_seconds": 45.43,
+            "throughput_qps": 22.01,
+            "latency_percentiles_ms": {"p50_median": 42.44, "p95_tail": 73.62, "p99_tail": 93.60},
+            "middleware_overhead_ms": {"p50_overhead": 41.80, "p95_overhead": 66.41},
+            "workload_breakdown": {"authorized_queries_success": 632, "blocked_violations_denied": 240, "sensitive_queries_flagged": 117},
+            "cryptographic_ledger_state": {"starting_tx_height": 15326, "final_tx_height": 16326, "total_transactions_committed": 1000},
         },
     }
 
@@ -85,21 +85,37 @@ def build_report():
     wb = res.get("workload_breakdown", {})
     ls = res.get("cryptographic_ledger_state", {})
 
-    bm_qps = float(res.get("throughput_qps", 48.8))
-    bm_dur = float(res.get("total_duration_seconds", 20.50))
-    bm_p50 = float(lat.get("p50_median", 10.87))
-    bm_p95 = float(lat.get("p95_tail", 48.71))
-    bm_p99 = float(lat.get("p99_tail", 223.93))
-    bm_ovh = float(ovh.get("p50_overhead", 10.04))
-    pg_p50 = float(base.get("p50_ms", 0.83))
-    pg_p95 = float(base.get("p95_ms", 8.51))
-    pg_qps = float(base.get("throughput_qps", 438.9))
-    bm_ok = int(wb.get("authorized_queries_success", 637))
-    bm_den = int(wb.get("blocked_violations_denied", 254))
-    bm_sens = int(wb.get("sensitive_queries_flagged", 137))
-    bm_tx0 = int(ls.get("starting_tx_height", 20270))
-    bm_tx1 = int(ls.get("final_tx_height", 21270))
+    bm_qps = float(res.get("throughput_qps", 22.01))
+    bm_dur = float(res.get("total_duration_seconds", 45.43))
+    bm_p50 = float(lat.get("p50_median", 42.44))
+    bm_p95 = float(lat.get("p95_tail", 73.62))
+    bm_p99 = float(lat.get("p99_tail", 93.60))
+    bm_ovh = float(ovh.get("p50_overhead", 41.80))
+    pg_p50 = float(base.get("p50_ms", 0.64))
+    pg_p95 = float(base.get("p95_ms", 7.21))
+    pg_qps = float(base.get("throughput_qps", 595.9))
+    bm_ok = int(wb.get("authorized_queries_success", 632))
+    bm_den = int(wb.get("blocked_violations_denied", 240))
+    bm_sens = int(wb.get("sensitive_queries_flagged", 117))
+    bm_tx0 = int(ls.get("starting_tx_height", 15326))
+    bm_tx1 = int(ls.get("final_tx_height", 16326))
     bm_tot = int(res.get("total_queries", 1000))
+
+    ph = bm.get("post_hardening_rerun", {})
+    ph_res = ph.get("results", {})
+    ph_lat = ph_res.get("latency_percentiles_ms", {})
+    ph_ovh = ph_res.get("middleware_overhead_ms", {})
+    ph_base = ph.get("raw_postgresql_baseline", {})
+    ph_ls = ph_res.get("cryptographic_ledger_state", {})
+    ph_qps = float(ph_res.get("throughput_qps", 48.79))
+    ph_dur = float(ph_res.get("total_duration_seconds", 20.50))
+    ph_p50 = float(ph_lat.get("p50_median", 10.87))
+    ph_p95 = float(ph_lat.get("p95_tail", 48.71))
+    ph_p99 = float(ph_lat.get("p99_tail", 223.93))
+    ph_ovh_p50 = float(ph_ovh.get("p50_overhead", 10.04))
+    ph_pg_p50 = float(ph_base.get("p50_ms", 0.83))
+    ph_tx0 = int(ph_ls.get("starting_tx_height", 20270))
+    ph_tx1 = int(ph_ls.get("final_tx_height", 21270))
 
     # Page Margins: Standard 0.8 inch for conference formatting
     for section in doc.sections:
@@ -151,7 +167,7 @@ def build_report():
         f"We conduct a rigorous empirical benchmark over {bm_tot:,} high-volume enterprise banking transactions executing against PostgreSQL and the Native Merkle Ledger. "
         f"VaultDB sustains {bm_qps:.2f} queries/sec throughput with a median latency of {bm_p50:.2f} ms (a +{bm_ovh:.2f} ms middleware overhead over raw PostgreSQL), "
         f"intercepts 100% of unauthorized RBAC violations ({bm_den} blocked), flags {bm_sens} sensitive PII queries, and seals {bm_tot:,} transactions into an immutable Merkle tree with SHA-256 "
-        "consistency proofs and zero false-negative tamper detection across 184 automated test cases. "
+        "consistency proofs and zero false-negative tamper detection across 186 automated test cases. "
         "Furthermore, we provide an empirical overhead and capability analysis comparing VaultDB against PostgreSQL's pgAudit extension, demonstrating how VaultDB "
         "provides mathematical non-repudiation and active zero-trust security without external binary dependencies.\n\n"
         "Index Terms—Database Security, Zero-Trust Architecture, Cryptographic Audit Ledger, Merkle Tree, RFC 6962, Row-Level Security, Dynamic Data Masking, pgAudit, Regulatory Compliance."
@@ -348,8 +364,8 @@ def build_report():
     # 6. Testing, Verification, and Evaluation
     add_section_h1("6. Testing, Verification, and Evaluation")
     add_body_p(
-        "Adversarial Attack Suite (176 Tests):\n"
-        "VaultDB was tested against an automated suite of 176 unit, integration, and security exploit tests in tests/. "
+        "Adversarial Attack Suite (186 Tests):\n"
+        "VaultDB was tested against an automated suite of 186 unit, integration, and security exploit tests in tests/. "
         "Over 100 adversarial SQL attack strings were executed, verifying complete protection against stacked statement injections (SELECT 1; DROP TABLE users;), "
         "Common Table Expression (CTE) write attacks, shell command injection via COPY TO/FROM PROGRAM, and out-of-band audit trail mutation."
     )
@@ -391,6 +407,15 @@ def build_report():
         add_row_cells(t4, row, col_w4, bg)
 
     add_body_p(
+        "Updated Post-Hardening Benchmark Results (Added Separately):\n"
+        f"New 1,000-query benchmark results arrived after security hardening (true RFC 6962 binary splitting, mandatory HMAC-SHA256 entry signatures, atomic sealed ledger_state.json checkpoints, DB-backed RBAC, lexical SQL parsing, PostgreSQL FORCE ROW LEVEL SECURITY, and transactional audit rollback). "
+        f"On new (Native RFC 6962, Tx #{ph_tx0} -> #{ph_tx1}, {ph_dur:.2f} s), VaultDB sustained {ph_qps:.2f} QPS with {ph_p50:.2f} ms P50 (+{ph_ovh_p50:.2f} ms vs {ph_pg_p50:.2f} ms raw PostgreSQL), {ph_p95:.2f} ms P95, and {ph_p99:.2f} ms P99; "
+        "on main (immudb 1.9.5, Tx #18154 -> #19154, 141.78 s), throughput shifted from 11.00-19.70 QPS to 7.10 QPS (120.35 ms P50, 234.13 ms P95, 415.27 ms P99).\n"
+        "Why the new results differ: On new, warmed connection pooling and fast Python 3.12 local execution boosted median throughput (22.01 -> 48.79 QPS), while P99 tail latency increased (93.60 -> 223.93 ms) because of atomic state_hmac checkpoint swaps and the intentionally preserved O(N) full-tree rebuild across ~21,270 leaves. "
+        "On main, every query now executes database-backed RBAC checks, PostgreSQL engine-level RLS context (set_config), and synchronous pre-commit immudb gRPC dual-writes across 19,154+ records."
+    )
+
+    add_body_p(
         "Empirical Overhead Analysis: VaultDB vs. pgAudit & Raw PostgreSQL:\n"
         "The course syllabus highlights: 'Optional evaluation to strengthen the report: Overhead of your audit middleware vs pgAudit.' "
         "To evaluate this trade-off, we measured raw PostgreSQL baseline execution against VaultDB Zero-Trust Middleware:\n"
@@ -412,7 +437,7 @@ def build_report():
     style_table_header(t5.rows[0], col_w5, headers5)
 
     comp_rows = [
-        ("Median Latency Overhead (P50)", f"Baseline ({pg_p50:.2f} ms)", "~0.5 - 1.0 ms", "120.35 ms (7.1 QPS)", f"+{bm_ovh:.2f} ms (Total: {bm_p50:.2f} ms)"),
+        ("Median Latency Overhead (P50)", f"Baseline ({pg_p50:.2f} ms)", "~0.5 - 1.0 ms", "49.70-120.35 ms (7.1-19.7 QPS)", f"+{bm_ovh:.2f} ms init / +{ph_ovh_p50:.2f} ms rerun"),
         ("Cryptographic Merkle Proofs", "No", "No", "Yes (RFC 6962 immudb)", "Yes (RFC 6962 SHA-256)"),
         ("Immutable Append-Only Ledger", "No (Mutable)", "No (Plaintext files)", "Yes (immudb Engine)", "Yes (Merkle Tree + Triggers)"),
         ("In-Flight Dynamic PII Masking", "No", "No", "Yes (SSN Redaction)", "Yes (SSN Redaction)"),
