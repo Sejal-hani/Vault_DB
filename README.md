@@ -13,7 +13,7 @@ Operators can interact through the dark-themed Security Workstation at `:8000`, 
 
 ### Official Releases & Production Branches
 * **Main Branch (VaultDB with immudb Ledger): [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)** — Latest `main` release delivering enterprise `immudb` gRPC cryptographic ledger sealing (`:3322`), strict server-derived JWT/API-key auth, PostgreSQL `FORCE ROW LEVEL SECURITY`, fail-closed pre-commit parity, and all `172` automated verification tests passing.
-* **New Branch (VaultDB with Custom Merkle Tree): [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)** — Latest `new` release delivering our zero-dependency pure-Python **RFC 6962 Section 2.1.1** Merkle ledger with HMAC-SHA256 entry/checkpoint sealing (`STORAGE_BACKEND=merkle`, `48.79 QPS` / `10.87 ms` P50), hot-swappable `immudb` support, generated technical reports (`docs/`), and all `186` automated tests passing.
+* **New Branch (VaultDB with Custom Merkle Tree): [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)** — Latest `new` release delivering our zero-dependency pure-Python **RFC 6962 Section 2.1.1** Merkle ledger with HMAC-SHA256 entry/checkpoint sealing (`STORAGE_BACKEND=merkle`, `48.79 QPS` / `10.87 ms` P50), hot-swappable `immudb` support, and all `186` automated tests passing.
 
 ---
 
@@ -205,7 +205,7 @@ flowchart LR
 
 ### 4.2 AES-256-GCM Envelope Encryption & Password Derivation ([`core/crypto.py`](src/vault_db/core/crypto.py), [`auth/security.py`](src/vault_db/auth/security.py))
 
-* **Column Encryption at Rest:** `ColumnEncryption` derives $K = \text{SHA-256}(\text{SECRET\_KEY})$, generates a fresh 96-bit random nonce $r \leftarrow \{0,1\}^{96}$ (`os.urandom(12)`), and stores authenticated ciphertexts as `enc:gcm:<base64(nonce || ciphertext || tag)>`.
+* **Column Encryption at Rest:** `ColumnEncryption` derives $K = \text{SHA-256}(\text{SecretKey})$, generates a fresh 96-bit random nonce $r \leftarrow \{0,1\}^{96}$ (`os.urandom(12)`), and stores authenticated ciphertexts as `enc:gcm:<base64(nonce || ciphertext || tag)>`.
 * **Password Hashing:** User passwords are salted with 16 random bytes and hashed using **PBKDF2-HMAC-SHA256** (`100,000` iterations) verified in constant time via `hmac.compare_digest`.
 
 ---
