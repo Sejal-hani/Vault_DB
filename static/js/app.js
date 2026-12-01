@@ -803,11 +803,13 @@
       try {
         const timeRange = document.getElementById('ledger-date-filter').value;
         const user = document.getElementById('ledger-user-filter').value;
+        const table = document.getElementById('ledger-table-filter') ? document.getElementById('ledger-table-filter').value : '';
         const status = document.getElementById('ledger-status-filter').value;
 
         let url = `${API}/api/logs?limit=1000`;
         if (timeRange && timeRange !== 'all') url += `&time_range=${timeRange}`;
         if (user) url += `&user=${encodeURIComponent(user)}`;
+        if (table) url += `&table=${encodeURIComponent(table)}`;
         if (status && status !== 'SENSITIVE') url += `&status=${encodeURIComponent(status)}`;
 
         const resp = await fetch(url, { headers: getAuthHeaders() });
@@ -839,6 +841,7 @@
     function clearFilters() {
       document.getElementById('ledger-search').value = '';
       document.getElementById('ledger-user-filter').value = '';
+      if (document.getElementById('ledger-table-filter')) document.getElementById('ledger-table-filter').value = '';
       document.getElementById('ledger-status-filter').value = '';
       document.getElementById('ledger-date-filter').value = 'all';
       currentLedgerPage = 1;
@@ -880,6 +883,7 @@
       const search = document.getElementById('ledger-search').value.toLowerCase().trim();
       const cleanSearch = search.replace(/^#/, '');
       const user = document.getElementById('ledger-user-filter').value;
+      const table = document.getElementById('ledger-table-filter') ? document.getElementById('ledger-table-filter').value.toLowerCase().trim() : '';
       const status = document.getElementById('ledger-status-filter').value;
       const timeRange = document.getElementById('ledger-date-filter').value;
 
@@ -900,6 +904,7 @@
           (l.role && l.role.toLowerCase().includes(search)) ||
           (l.action && l.action.toLowerCase().includes(search));
         const matchesUser = !user || l.user === user;
+        const matchesTable = !table || (l.table && l.table.toLowerCase().includes(table)) || (l.table_accessed && l.table_accessed.toLowerCase().includes(table));
         const matchesStatus = !status 
           ? true 
           : (status === 'SENSITIVE' ? !!l.is_sensitive : l.status === status);
@@ -912,7 +917,7 @@
           } catch(e) { matchesTime = true; }
         }
 
-        return matchesSearch && matchesUser && matchesStatus && matchesTime;
+        return matchesSearch && matchesUser && matchesTable && matchesStatus && matchesTime;
       });
 
       // Sorting
