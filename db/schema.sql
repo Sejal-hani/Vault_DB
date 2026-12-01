@@ -90,10 +90,10 @@ CREATE TABLE IF NOT EXISTS app_data.role_permissions (
 CREATE TABLE IF NOT EXISTS vault_audit.audit_logs (
     log_id SERIAL PRIMARY KEY,
     logged_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    app_user VARCHAR(80),
+    app_user VARCHAR(100),
     user_role VARCHAR(20),
-    action VARCHAR(20),
-    target_table VARCHAR(50),
+    action VARCHAR(50),
+    target_table VARCHAR(100),
     query_text TEXT,
     execution_status VARCHAR(20),
     immudb_tx_id INT,
@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS vault_audit.audit_logs (
     is_sensitive BOOLEAN DEFAULT FALSE,
     rows_affected INT NOT NULL DEFAULT 0
 );
+ALTER TABLE vault_audit.audit_logs ALTER COLUMN action TYPE VARCHAR(50);
 ALTER TABLE vault_audit.audit_logs ADD COLUMN IF NOT EXISTS immudb_tx_id INT;
 ALTER TABLE vault_audit.audit_logs ADD COLUMN IF NOT EXISTS immudb_tx_hash VARCHAR(128);
 ALTER TABLE vault_audit.audit_logs ADD COLUMN IF NOT EXISTS is_sensitive BOOLEAN DEFAULT FALSE;

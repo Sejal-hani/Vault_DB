@@ -170,6 +170,20 @@ def test_approval_workflow_elevation_and_auto_revocation():
     assert rev["status"] == "REVOKED"
     assert engine.get_user_role("bob.reader@bank.com") == "reader"
 
+    # 8. Verify approval lifecycle events were mirrored to both immudb AND PostgreSQL
+    pg_logs, _, _ = engine.postgres.execute_query(
+        "SELECT log_id, action FROM vault_audit.audit_logs WHERE query_text LIKE %s ORDER BY log_id;",
+        (f"%#{req_id}%",),
+    )
+    pg_actions = {row[1] for row in pg_logs}
+    assert "ACCESS_REQUEST:CREATED" in pg_actions
+    assert "ACCESS_REQUEST:APPROVED" in pg_actions
+    assert "ACCESS_REQUEST:REVOKED" in pg_actions
+    for lid, _ in pg_logs:
+        ver = engine.verify_audit_log(lid)
+        assert ver["verified"] is True
+        assert ver["tamper_detected"] is False
+
     # 8. Bob is again blocked from UPDATE
     with pytest.raises(AccessDeniedError):
         engine.execute("UPDATE app_data.transactions SET status = 'completed' WHERE id = 1;", app_user="bob.reader@bank.com")

@@ -22,6 +22,44 @@ class ApprovalManager:
         self.postgres = postgres or PostgresStorage()
         self.immudb = immudb or ImmudbVault()
 
+    def _record_approval_audit(
+        self,
+        app_user: str,
+        user_role: str,
+        action: str,
+        query_text: str,
+        execution_status: str,
+        client_ip: str = "127.0.0.1",
+    ) -> Optional[Dict[str, Any]]:
+        """Commits an access-request lifecycle event to immudb and mirrors it to PostgreSQL."""
+        try:
+            rec = self.immudb.append_audit_log(
+                app_user=app_user,
+                user_role=user_role,
+                action=action,
+                target_table="access_requests",
+                query_text=query_text,
+                execution_status=execution_status,
+                client_ip=client_ip,
+            )
+            self.postgres.write_audit_log(
+                app_user=app_user,
+                user_role=user_role,
+                action=action,
+                target_table="access_requests",
+                query_text=query_text,
+                execution_status=execution_status,
+                immudb_log_id=rec.get("id"),
+                immudb_tx_id=rec.get("immudb_tx_id"),
+                immudb_tx_hash=rec.get("immudb_tx_hash"),
+                is_sensitive=False,
+                client_ip=client_ip,
+            )
+            return rec
+        except Exception as exc:
+            logger.warning(f"Could not dual-record approval audit event ({action}): {exc}")
+            return None
+
     def create_request(
         self,
         user_email: str,
@@ -48,19 +86,14 @@ class ApprovalManager:
         req_id = rows[0][0]
         req_at = rows[0][1]
 
-        # Log request creation in immudb audit trail
-        try:
-            self.immudb.append_audit_log(
-                app_user=clean_email,
-                user_role=clean_role,
-                action="ACCESS_REQUEST:CREATED",
-                target_table="access_requests",
-                query_text=f"ACCESS REQUEST #{req_id}: {clean_email} requested role '{clean_role}' for {duration_hours}h (Reason: {reason})",
-                execution_status="SUCCESS",
-                client_ip=client_ip,
-            )
-        except Exception as e:
-            logger.warning(f"Could not write request creation to immudb: {e}")
+        self._record_approval_audit(
+            app_user=clean_email,
+            user_role=clean_role,
+            action="ACCESS_REQUEST:CREATED",
+            query_text=f"ACCESS REQUEST #{req_id}: {clean_email} requested role '{clean_role}' for {duration_hours}h (Reason: {reason})",
+            execution_status="SUCCESS",
+            client_ip=client_ip,
+        )
 
         return {
             "id": req_id,
@@ -125,7 +158,6 @@ class ApprovalManager:
         """Approves access request, sets expiration timestamp, and logs approval."""
         self.postgres.clear_role_cache()
 
-        # Fetch request info
         sql_check = "SELECT id, user_email, requested_role, duration_hours, status FROM app_data.access_requests WHERE id = %s;"
         rows, _, _ = self.postgres.execute_query(sql_check, (request_id,))
         if not rows:
@@ -150,20 +182,14 @@ class ApprovalManager:
         self.postgres.execute_query(sql_update, (reviewer_email, now, expires_at, request_id))
 
         reviewer_role = self.postgres.get_user_role(reviewer_email) or "admin"
-
-        # Sealed approval in immudb audit ledger
-        try:
-            self.immudb.append_audit_log(
-                app_user=reviewer_email,
-                user_role=reviewer_role,
-                action="ACCESS_REQUEST:APPROVED",
-                target_table="access_requests",
-                query_text=f"ACCESS APPROVED: Request #{request_id} for {user_email} elevated to role '{role}' until {expires_at.isoformat()}",
-                execution_status="SUCCESS",
-                client_ip=client_ip,
-            )
-        except Exception as e:
-            logger.warning(f"Could not record approval in immudb: {e}")
+        self._record_approval_audit(
+            app_user=reviewer_email,
+            user_role=reviewer_role,
+            action="ACCESS_REQUEST:APPROVED",
+            query_text=f"ACCESS APPROVED: Request #{request_id} for {user_email} elevated to role '{role}' until {expires_at.isoformat()}",
+            execution_status="SUCCESS",
+            client_ip=client_ip,
+        )
 
         return {
             "id": request_id,
@@ -201,18 +227,14 @@ class ApprovalManager:
         self.postgres.execute_query(sql_update, (reviewer_email, now, request_id))
 
         reviewer_role = self.postgres.get_user_role(reviewer_email) or "admin"
-        try:
-            self.immudb.append_audit_log(
-                app_user=reviewer_email,
-                user_role=reviewer_role,
-                action="ACCESS_REQUEST:REJECTED",
-                target_table="access_requests",
-                query_text=f"ACCESS REJECTED: Request #{request_id} for {user_email} rejected by {reviewer_email}",
-                execution_status="DENIED",
-                client_ip=client_ip,
-            )
-        except Exception as e:
-            logger.warning(f"Could not record rejection in immudb: {e}")
+        self._record_approval_audit(
+            app_user=reviewer_email,
+            user_role=reviewer_role,
+            action="ACCESS_REQUEST:REJECTED",
+            query_text=f"ACCESS REJECTED: Request #{request_id} for {user_email} rejected by {reviewer_email}",
+            execution_status="DENIED",
+            client_ip=client_ip,
+        )
 
         return {
             "id": request_id,
@@ -241,21 +263,16 @@ class ApprovalManager:
         """
         rows, _, _ = self.postgres.execute_query(sql, (reviewer_email, now, request_id))
         user_email = rows[0][0] if rows else "unknown"
-        role = rows[0][1] if rows else "unknown"
 
         reviewer_role = self.postgres.get_user_role(reviewer_email) or "admin"
-        try:
-            self.immudb.append_audit_log(
-                app_user=reviewer_email,
-                user_role=reviewer_role,
-                action="ACCESS_REQUEST:REVOKED",
-                target_table="access_requests",
-                query_text=f"ACCESS REVOKED: Active elevation #{request_id} for {user_email} revoked by {reviewer_email}",
-                execution_status="SUCCESS",
-                client_ip=client_ip,
-            )
-        except Exception as e:
-            logger.warning(f"Could not record revocation in immudb: {e}")
+        self._record_approval_audit(
+            app_user=reviewer_email,
+            user_role=reviewer_role,
+            action="ACCESS_REQUEST:REVOKED",
+            query_text=f"ACCESS REVOKED: Active elevation #{request_id} for {user_email} revoked by {reviewer_email}",
+            execution_status="SUCCESS",
+            client_ip=client_ip,
+        )
 
         return {
             "id": request_id,
@@ -272,7 +289,6 @@ class ApprovalManager:
         clean_email = user_email.strip().lower()
         now = datetime.now(timezone.utc)
 
-        # 1. Expire any past approvals for this user
         sql_find_expired = """
             SELECT id FROM app_data.access_requests
             WHERE user_email = %s AND status = 'APPROVED' AND expires_at IS NOT NULL AND expires_at <= %s;
@@ -283,22 +299,17 @@ class ApprovalManager:
                 "UPDATE app_data.access_requests SET status = 'EXPIRED' WHERE id = %s;",
                 (exp_id,)
             )
-            try:
-                self.immudb.append_audit_log(
-                    app_user="system",
-                    user_role="system",
-                    action="ACCESS_REQUEST:EXPIRED",
-                    target_table="access_requests",
-                    query_text=f"ACCESS AUTO-REVOKED: Request #{exp_id} for {clean_email} expired after designated duration.",
-                    execution_status="SUCCESS",
-                )
-            except Exception as exc:
-                logger.warning(f"Failed logging auto-expiration for request #{exp_id}: {exc}")
+            self._record_approval_audit(
+                app_user="system",
+                user_role="system",
+                action="ACCESS_REQUEST:EXPIRED",
+                query_text=f"ACCESS AUTO-REVOKED: Request #{exp_id} for {clean_email} expired after designated duration.",
+                execution_status="SUCCESS",
+            )
 
         if expired_rows:
             self.postgres.clear_role_cache()
 
-        # 2. Check for active unexpired approved elevation
         sql_active = """
             SELECT requested_role
             FROM app_data.access_requests
@@ -323,16 +334,12 @@ class ApprovalManager:
                 "UPDATE app_data.access_requests SET status = 'EXPIRED' WHERE id = %s;",
                 (req_id,)
             )
-            try:
-                self.immudb.append_audit_log(
-                    app_user="system",
-                    user_role="system",
-                    action="ACCESS_REQUEST:EXPIRED",
-                    target_table="access_requests",
-                    query_text=f"ACCESS AUTO-REVOKED: Request #{req_id} for {email} expired.",
-                    execution_status="SUCCESS",
-                )
-            except Exception as audit_err:
-                logger.warning(f"Failed auditing expiration of request #{req_id}: {audit_err}")
+            self._record_approval_audit(
+                app_user="system",
+                user_role="system",
+                action="ACCESS_REQUEST:EXPIRED",
+                query_text=f"ACCESS AUTO-REVOKED: Request #{req_id} for {email} expired.",
+                execution_status="SUCCESS",
+            )
         if rows:
             self.postgres.clear_role_cache()
