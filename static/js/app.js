@@ -151,6 +151,25 @@
       'bob@bank.com': 'customer'
     };
 
+    function setReqFeedbackStyle(errBox, kind) {
+      if (!errBox) return;
+      errBox.style.padding = '8px 12px';
+      errBox.style.borderRadius = '6px';
+      if (kind === 'success') {
+        errBox.style.color = '#10b981';
+        errBox.style.background = 'rgba(16, 185, 129, 0.1)';
+        errBox.style.border = '1px solid rgba(16, 185, 129, 0.3)';
+      } else if (kind === 'error') {
+        errBox.style.color = '#f87171';
+        errBox.style.background = 'rgba(239, 68, 68, 0.1)';
+        errBox.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+      } else {
+        errBox.style.color = '#f59e0b';
+        errBox.style.background = 'rgba(245, 158, 11, 0.1)';
+        errBox.style.border = '1px solid rgba(245, 158, 11, 0.25)';
+      }
+    }
+
     function validateReqRoles() {
       const email = document.getElementById('req-user-email') ? document.getElementById('req-user-email').value.trim() : '';
       const role = document.getElementById('req-role-select') ? document.getElementById('req-role-select').value : '';
@@ -158,7 +177,8 @@
       if (!errBox) return;
       const currentRole = USER_ROLES[email] || (currentAuth && currentAuth.email === email ? currentAuth.role : null);
       if (currentRole && currentRole.toLowerCase() === role.toLowerCase()) {
-        errBox.innerHTML = `User <strong class="mono">${email}</strong> is already assigned the <strong>${role}</strong> role. Temporary elevation is only needed for higher privileges (e.g., admin).`;
+        setReqFeedbackStyle(errBox, 'warning');
+        errBox.innerHTML = `User <strong class="mono">${escapeHtml(email)}</strong> is already assigned the <strong>${escapeHtml(role)}</strong> role. Temporary elevation is only needed for higher privileges (e.g., admin).`;
         errBox.style.display = 'block';
       } else {
         errBox.style.display = 'none';
@@ -1470,7 +1490,7 @@
           const rawName = (r.user_email || '').split('@')[0] || r.user_email || 'User';
           const duration = r.duration_hours ? `${r.duration_hours}h` : '24h';
           return `
-            <div style="background: #18181b; border: 1px solid rgba(255,255,255,0.06); border-left: 3px solid #f59e0b; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+            <div style="background: #18181b; border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span style="font-weight: 700; color: #ffffff; font-size: 13px;">${escapeHtml(rawName)}</span>
                 <span style="background: #27272a; color: #a1a1aa; padding: 2px 6px; border-radius: 4px; font-size: 10.5px; font-family: var(--font-mono); font-weight: 600;">${duration}</span>
@@ -1587,7 +1607,8 @@
       const currentRole = USER_ROLES[email] || (currentAuth && currentAuth.email === email ? currentAuth.role : null);
       if (currentRole && currentRole.toLowerCase() === role.toLowerCase()) {
         if (errBox) {
-          errBox.innerHTML = `User <strong class="mono">${email}</strong> is already assigned the <strong>${role}</strong> role. Temporary elevation is only needed for higher privileges (e.g., admin).`;
+          setReqFeedbackStyle(errBox, 'warning');
+          errBox.innerHTML = `User <strong class="mono">${escapeHtml(email)}</strong> is already assigned the <strong>${escapeHtml(role)}</strong> role. Temporary elevation is only needed for higher privileges (e.g., admin).`;
           errBox.style.display = 'block';
         }
         return;
@@ -1595,6 +1616,7 @@
 
       if (!email || !reason) {
         if (errBox) {
+          setReqFeedbackStyle(errBox, 'warning');
           errBox.innerText = 'Please provide user email and justification reason.';
           errBox.style.display = 'block';
         }
@@ -1608,16 +1630,12 @@
           body: JSON.stringify({ user_email: email, requested_role: role, duration_hours: duration, reason })
         });
         if (!resp.ok) {
-          const err = await resp.json();
+          const err = await resp.json().catch(() => ({}));
           throw new Error(err.detail || 'Failed to submit request');
         }
         if (errBox) {
-          errBox.style.color = '#10b981';
-          errBox.style.background = 'rgba(16, 185, 129, 0.1)';
-          errBox.style.border = '1px solid rgba(16, 185, 129, 0.3)';
-          errBox.style.padding = '8px 12px';
-          errBox.style.borderRadius = '6px';
-          errBox.innerHTML = `✓ Access elevation request submitted for <strong>${escapeHtml(email)}</strong> (Role: ${role}, Duration: ${duration}h). Notification sent to administrator.`;
+          setReqFeedbackStyle(errBox, 'success');
+          errBox.innerHTML = `✓ Access elevation request submitted for <strong>${escapeHtml(email)}</strong> (Role: ${escapeHtml(role)}, Duration: ${duration}h). Notification sent to administrator.`;
           errBox.style.display = 'block';
         } else {
           alert(`Access request submitted successfully for ${email} (Role: ${role}, Duration: ${duration}h).`);
@@ -1629,11 +1647,7 @@
         loadStats();
       } catch (e) {
         if (errBox) {
-          errBox.style.color = '#f87171';
-          errBox.style.background = 'rgba(239, 68, 68, 0.1)';
-          errBox.style.border = '1px solid rgba(239, 68, 68, 0.3)';
-          errBox.style.padding = '8px 12px';
-          errBox.style.borderRadius = '6px';
+          setReqFeedbackStyle(errBox, 'error');
           errBox.innerText = 'Submission error: ' + e.message;
           errBox.style.display = 'block';
         } else {
