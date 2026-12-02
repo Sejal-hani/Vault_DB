@@ -12,6 +12,12 @@ VaultDB runs natively on **Windows, macOS, and Linux** with zero external daemon
 [![Tests](https://img.shields.io/badge/Test%20Suite-186%20Passed-success)](tests/)
 [![Release](https://img.shields.io/badge/Release-vaultdb--new-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)
 
+### Live Workstation Walkthrough
+
+![VaultDB Live Workstation Walkthrough](assets/vaultdb_demo.gif)
+
+> *Live showcase across PostgreSQL + Cryptographic Ledger: in-flight SSN masking, stacked SQL injection blocking, Audit Ledger filtering (`SUCCESS` / `DENIED` / `ERROR` / `SENSITIVE`), Merkle proof verification, Schema Explorer, Security Center JIT approvals & anomaly alerts, and compliance PDF generation.*
+
 ### Demonstration Video
 
 > *Project walkthrough & live PostgreSQL + immudb + RFC 6962 Merkle demonstration:*
@@ -421,6 +427,8 @@ python server.py --port 8000
 
 ```text
 Vault_DB/ (branch: new)
+├── assets/
+│   └── vaultdb_demo.gif                # Animated 7-stage workstation UI walkthrough GIF
 ├── benchmarks/
 │   ├── BENCHMARK_REPORT.md             # Comparative latency, throughput, and pgAudit evaluation
 │   └── benchmark_results.json          # Recorded baseline (2026-11-27) & post-hardening (2026-12-01) JSON metrics
