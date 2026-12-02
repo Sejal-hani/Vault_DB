@@ -1,13 +1,13 @@
-# VaultDB: Zero-Trust SQL Governance Proxy, immudb Cryptographic Ledger, and Tamper-Evident PostgreSQL Audit Platform
+# VaultDB
 
-**VaultDB** is an enterprise zero-trust database security middleware and cryptographic audit system engineered in **Python 3.12** and **FastAPI** in front of **PostgreSQL 16** and **immudb**. Rather than treating database logging as a passive, mutable side effect inside the relational trust boundary, VaultDB intercepts every SQL query pre-execution, derives human caller identity server-side via RFC 7519 HS256 JWTs and API keys, enforces database-backed RBAC with Just-in-Time (JIT) time-bounded elevation, applies dual-layer Row-Level Security (Python query rewriting plus PostgreSQL `FORCE ROW LEVEL SECURITY`), redacts sensitive PII in flight via AES-256-GCM envelope decryption, evaluates four behavioral anomaly rules, and commits every query attempt atomically over gRPC into an external **immudb Merkle daemon** paired with an **immutable trigger-protected PostgreSQL mirror**.
+**VaultDB** is database governance and audit middleware written in Python. Its FastAPI service applies authentication, SQL policy checks, role-based access control, row-level scoping, sensitive-data masking, and anomaly detection to database queries. PostgreSQL stores the relational data and an audit mirror; **immudb** provides an append-only, cryptographically verifiable audit ledger.
 
-Operators can interact through the dark-themed Security Workstation at `:8000`, the `VaultClient` Python SDK, or REST APIs. (For the zero-dependency pure-Python RFC 6962 Merkle ledger implementation, see branch [`new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new).)
+The project requires **Python 3.10 or later** and integrates with PostgreSQL and immudb. Users can access the service through its browser-based Security Workstation, REST API, or `VaultClient` Python SDK. For the separate pure-Python RFC 6962 Merkle ledger implementation, see the [`new` release](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new).
 
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B-blue?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![immudb](https://img.shields.io/badge/immudb-Cryptographic%20Merkle%20Ledger-green?logo=database)](src/vault_db/storage/immudb_vault.py)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Tests](https://img.shields.io/badge/Test%20Suite-172%20Passed-success)](tests/)
 [![Release](https://img.shields.io/badge/Release-vaultdb--main-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)
 
@@ -279,13 +279,17 @@ All 1,000-query mixed workloads (`scripts/benchmark_1000_queries.py`) execute en
 | Method & Endpoint | Auth / Role | Purpose |
 | :--- | :--- | :--- |
 | `POST /api/auth/login`, `POST /api/auth/demo-login/{persona}` | Public | Authenticate via email/password or switch demo persona (`admin`, `auditor`, `employee`, `customer`). |
+| `POST /api/auth/logout`, `GET /api/auth/me` | Public / Optional session | Clear the session cookie or check whether a session is authenticated. |
 | `POST /api/execute` | Authenticated | Run SQL through SQLParser -> RBAC -> RLS -> PostgreSQL -> Masking -> Anomaly -> Dual Ledger. |
-| `GET /api/logs`, `GET /api/stats` | Authenticated | Query filtered ledger history (`user`, `table`, `status`, `time_range`) and summary metrics. |
+| `GET /api/logs` | Authenticated | Query filtered ledger history (`user`, `table`, `status`, `time_range`). |
+| `GET /api/stats`, `GET /api/ledger-state` | Public | Retrieve summary metrics or the current ledger state. |
 | `GET /api/verify/{log_id}` | Authenticated | Cross-verify immudb Merkle inclusion proof + 6-column PostgreSQL mirror match. |
-| `POST /api/tamper-demo/simulate`, `POST /api/tamper-demo/restore/{log_id}` | `admin` only | Temporarily suspend mirror trigger to demonstrate tamper detection diff, then restore row from immudb truth. |
+| `POST /api/tamper-demo/simulate`, `POST /api/tamper-demo/restore` | `admin` only | Temporarily suspend the mirror trigger to demonstrate tamper detection, then restore a row from immudb. Supply `log_id` as a query parameter or request body. |
 | `GET /api/tables`, `GET /api/tables/{table_name}` | `admin` / `auditor` / `employee` | Schema Explorer discovery and paginated row inspection (`role_permissions` excluded). |
-| `GET /api/approvals`, `POST /api/approvals/request`, `POST /api/approvals/{id}/{action}` | Auth (`admin` to approve/revoke) | List, request, approve, reject, or revoke time-bounded JIT elevation grants. |
-| `GET /api/alerts/recent`, `GET /api/report/pdf`, `GET /api/health` | Auth / Public health | Retrieve anomaly alerts, download ReportLab compliance PDF, check subsystem health. |
+| `GET /api/approvals`, `POST /api/approvals/request` | Authenticated | List or request time-bounded JIT elevation grants. |
+| `POST /api/approvals/{request_id}/approve`, `/api/approvals/{request_id}/reject`, `/api/approvals/{request_id}/revoke` | `admin` only | Approve, reject, or revoke a JIT elevation grant. |
+| `GET /api/alerts/recent`, `GET /api/health` | Public | Retrieve recent anomaly alerts or check subsystem health. |
+| `GET /api/reports/pdf` | Authenticated | Download a compliance PDF report. |
 
 ### 7.3 Python Client SDK (`VaultClient`)
 
@@ -318,6 +322,18 @@ print("Verified:", proof["verified"], "| Tx:", proof.get("immudb_tx_id"))
 * **Python 3.10+** (tested on Python `3.12.10`)
 * **PostgreSQL 14+** (PostgreSQL `16` recommended)
 * **immudb 1.5–1.9.5** running on port `3322` (or Docker Compose via [`docker-compose.yml`](docker-compose.yml))
+
+### Environment Configuration
+
+The application loads a root-level `.env` file. Start from the checked-in template:
+
+```powershell
+cp .env.example .env
+```
+
+Set the PostgreSQL connection values (`POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) and the administrator credentials used by the initializer (`POSTGRES_ADMIN_USER`, `POSTGRES_ADMIN_PASSWORD`). Configure the immudb connection with `IMMUDB_HOST`, `IMMUDB_PORT`, `IMMUDB_USER`, `IMMUDB_PASSWORD`, and `IMMUDB_DATABASE`. `APP_HOST` and `APP_PORT` control the web server; `CORS_ORIGINS`, anomaly thresholds, and `SLACK_WEBHOOK_URL` are optional settings documented in [`.env.example`](.env.example).
+
+Set `SECRET_KEY` to a strong, stable secret outside local development. If it is unset or left at the example placeholder, the application generates a local `.vault_secret.key`. Both `.env` and `.vault_secret.key` are excluded from Git.
 
 ### Step-by-Step Setup & Verification
 ```powershell
@@ -368,7 +384,7 @@ Vault_DB/ (branch: main)
 │   └── benchmark_results.json          # Recorded Run 1, Corrected Rerun, and Post-Hardening JSON metrics
 ├── config/
 │   ├── __init__.py
-│   └── settings.py                     # Pydantic configuration & .env validation
+│   └── settings.py                     # Environment settings, .env loading & secret-key handling
 ├── db/
 │   └── schema.sql                      # Schemas (app_data, vault_audit), RLS policies & immutability triggers
 ├── scripts/
