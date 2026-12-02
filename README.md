@@ -19,9 +19,9 @@ The project requires **Python 3.10 or later** and integrates with PostgreSQL and
 
 ### Demonstration Video
 
-> *Project walkthrough & live PostgreSQL + immudb + RFC 6962 Merkle demonstration:*
+[![Watch VaultDB Demonstration](https://img.shields.io/badge/YouTube-Watch%20Full%20CSE3103%20Video%20Walkthrough-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/ypqyqs4tzLA?si=DWf8YzR39FIK_fPL)
 
-<!-- Drag and drop your CSE3103_VaultDB_Video.mp4 file here in the GitHub editor -->
+> *Project walkthrough & live PostgreSQL + immudb + RFC 6962 Merkle demonstration — [https://youtu.be/ypqyqs4tzLA](https://youtu.be/ypqyqs4tzLA?si=DWf8YzR39FIK_fPL).*
 
 ### Official Releases & Production Branches
 * **Main Branch (VaultDB with immudb Ledger): [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)** — Latest `main` release delivering enterprise `immudb` gRPC cryptographic ledger sealing (`:3322`), strict server-derived JWT/API-key auth, PostgreSQL `FORCE ROW LEVEL SECURITY`, fail-closed pre-commit parity, and all `172` automated verification tests passing.
@@ -63,7 +63,7 @@ The project requires **Python 3.10 or later** and integrates with PostgreSQL and
 
 ## 2. Product Demonstration
 
-[![Watch VaultDB Demonstration](https://img.youtube.com/vi/njkgwQVWpks/maxresdefault.jpg)](https://youtu.be/njkgwQVWpks?si=lDAf5tUK6LdcAbkd)
+[![Watch VaultDB Demonstration](https://img.youtube.com/vi/ypqyqs4tzLA/maxresdefault.jpg)](https://youtu.be/ypqyqs4tzLA?si=DWf8YzR39FIK_fPL)
 
 > *Video Walkthrough: Zero-trust SQL query interception, immudb Merkle proof verification, simulated out-of-band DBA tampering with field-level diff alerts, JIT access approvals, and compliance PDF attestation.*
 
