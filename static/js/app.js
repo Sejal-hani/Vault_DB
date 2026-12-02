@@ -1026,6 +1026,7 @@
 
       tbody.innerHTML = logs.map(l => {
         const isDenied = l.status === 'DENIED';
+        const isError = l.status === 'ERROR';
         const isSensitive = !!l.is_sensitive;
         // V2 Feature 4: Only mark as ANOMALY for genuine unusual access patterns (off-hours or bulk exfiltration)
         const isAnomaly = !!l.is_anomaly;
@@ -1033,7 +1034,9 @@
 
         let statusTag = isDenied 
           ? '<span class="tag tag-denied">DENIED</span>' 
-          : '<span class="tag tag-success">SUCCESS</span>';
+          : isError
+            ? '<span class="tag" style="color: var(--amber); background: var(--amber-bg); border: 1px solid var(--amber-border);">ERROR</span>'
+            : '<span class="tag tag-success">SUCCESS</span>';
         
         let sensTag = isSensitive 
           ? '<span class="tag tag-sensitive" title="Sensitive PII accessed">SENSITIVE</span>' 
