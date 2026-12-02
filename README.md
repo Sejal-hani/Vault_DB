@@ -11,6 +11,12 @@ The project requires **Python 3.10 or later** and integrates with PostgreSQL and
 [![Tests](https://img.shields.io/badge/Test%20Suite-172%20Passed-success)](tests/)
 [![Release](https://img.shields.io/badge/Release-vaultdb--main-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)
 
+### Live Workstation Walkthrough
+
+![VaultDB Live Workstation Walkthrough](assets/vaultdb_demo.gif)
+
+> *Live showcase across PostgreSQL + Cryptographic Ledger: in-flight SSN masking, stacked SQL injection blocking, Audit Ledger filtering (`SUCCESS` / `DENIED` / `ERROR` / `SENSITIVE`), Merkle proof verification, Schema Explorer, Security Center JIT approvals & anomaly alerts, and compliance PDF generation.*
+
 ### Demonstration Video
 
 > *Project walkthrough & live PostgreSQL + immudb + RFC 6962 Merkle demonstration:*
@@ -403,6 +409,8 @@ python server.py --port 8000
 
 ```text
 Vault_DB/ (branch: main)
+├── assets/
+│   └── vaultdb_demo.gif                # Animated 7-stage workstation UI walkthrough GIF
 ├── benchmarks/
 │   ├── BENCHMARK_REPORT.md             # Comparative immudb throughput, latency, and pgAudit evaluation
 │   └── benchmark_results.json          # Recorded Run 1, Corrected Rerun, and Post-Hardening JSON metrics
