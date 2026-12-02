@@ -11,6 +11,12 @@ The project requires **Python 3.10 or later** and integrates with PostgreSQL and
 [![Tests](https://img.shields.io/badge/Test%20Suite-172%20Passed-success)](tests/)
 [![Release](https://img.shields.io/badge/Release-vaultdb--main-blueviolet?logo=github)](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)
 
+### Demonstration Video
+
+> *Project walkthrough & live PostgreSQL + immudb + RFC 6962 Merkle demonstration:*
+
+<!-- Drag and drop your CSE3103_VaultDB_Video.mp4 file here in the GitHub editor -->
+
 ### Official Releases & Production Branches
 * **Main Branch (VaultDB with immudb Ledger): [`vaultdb-main`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-main)** — Latest `main` release delivering enterprise `immudb` gRPC cryptographic ledger sealing (`:3322`), strict server-derived JWT/API-key auth, PostgreSQL `FORCE ROW LEVEL SECURITY`, fail-closed pre-commit parity, and all `172` automated verification tests passing.
 * **New Branch (VaultDB with Custom Merkle Tree): [`vaultdb-new`](https://github.com/Sejal-hani/Vault_DB/releases/tag/vaultdb-new)** — Latest `new` release delivering our zero-dependency pure-Python **RFC 6962 Section 2.1.1** Merkle ledger with HMAC-SHA256 entry/checkpoint sealing (`STORAGE_BACKEND=merkle`, `48.79 QPS` / `10.87 ms` P50), hot-swappable `immudb` support, and all `186` automated tests passing.
