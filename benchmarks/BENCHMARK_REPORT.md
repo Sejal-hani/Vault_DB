@@ -48,3 +48,4 @@ Throughput shifted from `11.00–19.70 QPS` (`49.70–83.28 ms` P50) down to **`
 | **Row-Level Security (Tenant Isolation)** | ❌ **Manual** | ✅ **Automatic** (Python RLS + PG `CREATE POLICY` + `FORCE RLS`) |
 | **SQL Injection Firewall** | ❌ **None** (Logs post-execution) | ✅ **Pre-Execution Lexical Firewall** |
 | **Compliance UI & Reports** | ❌ **None** | ✅ **Web Workstation & Certified PDF Exporter** |
+| **Median Latency (P50)** | **~0.5 - 1.0 ms** (syllabus ref.) | **49.70 ms** (Run 1) / **83.28 ms** (Rerun) / **120.35 ms** (Post-hardening) |
