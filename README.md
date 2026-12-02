@@ -30,8 +30,9 @@ The project requires **Python 3.10 or later** and integrates with PostgreSQL and
 - [5. SQL Firewall, RBAC, RLS, Masking & Anomaly Engine](#5-sql-firewall-rbac-rls-masking--anomaly-engine)
 - [6. Reproducible Benchmarks & pgAudit Overhead Comparison](#6-reproducible-benchmarks--pgaudit-overhead-comparison)
 - [7. Security Workstation, API Reference & Python SDK](#7-security-workstation-api-reference--python-sdk)
-- [8. Installation, Setup & Test Reproduction](#8-installation-setup--test-reproduction)
-- [9. Project Directory Structure](#9-project-directory-structure)
+- [8. Challenges and Limitations](#8-challenges-and-limitations)
+- [9. Installation, Setup & Test Reproduction](#9-installation-setup--test-reproduction)
+- [10. Project Directory Structure](#10-project-directory-structure)
 
 ---
 
@@ -314,7 +315,24 @@ print("Verified:", proof["verified"], "| Tx:", proof.get("immudb_tx_id"))
 
 ---
 
-## 8. Installation, Setup & Test Reproduction
+## 8. Challenges and Limitations
+
+### Engineering Challenges
+
+VaultDB addressed two major engineering challenges:
+
+1. **Keeping PostgreSQL and the cryptographic ledger synchronized.** On `main`, PostgreSQL transactions roll back if ledger sealing fails, and immudb uses atomic `setAll()` calls for audit entries and counters. On `new`, cross-process JSONL synchronization uses byte offsets. Approval logs are also mirrored to PostgreSQL.
+2. **Preventing SQL injection and row-level security bypasses.** The lexical parser handles cases such as `OR 1=1`, `$tag$` dollar-quoted strings, and data-modifying CTEs. PostgreSQL `FORCE ROW LEVEL SECURITY` provides database-level tenant isolation, while RFC 6962's `k < n` splitting rule avoids odd-node Merkle tree collisions.
+
+### Known Limitations and Next Steps
+
+Direct connections to PostgreSQL on port `5432` can bypass the VaultDB proxy. Deployment should therefore isolate PostgreSQL on a private network and restrict access to `vault_user`.
+
+The custom `MerkleTree._rebuild()` currently takes **O(N)** time per append; the reported P99 was **223.93 ms at 21,000 leaves**. Planned improvements include an incremental **O(log N) Merkle Mountain Range** and a full SQL AST parser.
+
+---
+
+## 9. Installation, Setup & Test Reproduction
 
 > Detailed setup steps are also documented in [`SETUP.md`](SETUP.md) and [`.env.example`](.env.example).
 
@@ -375,7 +393,7 @@ python server.py --port 8000
 
 ---
 
-## 9. Project Directory Structure
+## 10. Project Directory Structure
 
 ```text
 Vault_DB/ (branch: main)
